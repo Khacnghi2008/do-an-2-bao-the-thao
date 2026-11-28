@@ -161,33 +161,32 @@ def auto_deskew_image(image_path: str) -> tuple[np.ndarray, float]:
 
 
 def _enhance_for_tesseract(img_bgr: np.ndarray) -> np.ndarray:
-    """Làm trắng nền giấy, khử bóng đổ và tăng nét dấu tiếng Việt cho Tesseract."""
+    """Làm trắng nền giấy dịu nhẹ để giữ nguyên nét chữ in nghiêng và dấu tiếng Việt."""
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     h, w = gray.shape[:2]
-    if max(h, w) < 1800:
-        scale = 1800.0 / float(max(h, w))
+    if max(h, w) < 2000:
+        scale = 2000.0 / float(max(h, w))
         gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
 
-    # Ước lượng nền giấy và chia nền để chuyển giấy xám/bóng đổ thành nền trắng đều
-    dilated_bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
-    bg = cv2.GaussianBlur(dilated_bg, (51, 51), 0)
+    # Khử bóng đổ nền giấy xám nhưng không cắt gắt nét chữ in nghiêng mảnh
+    dilated_bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17)))
+    bg = cv2.GaussianBlur(dilated_bg, (55, 55), 0)
     norm = cv2.divide(gray, np.maximum(bg, 1), scale=255)
 
-    # Kéo tương phản mượt để nét chữ đậm rõ mà vẫn giữ nguyên các dấu nhỏ (hỏi, ngã, nặng)
-    norm = np.clip((norm.astype(np.float32) - 35.0) * (255.0 / 210.0), 0, 255).astype(np.uint8)
-
-    # Làm nét nhẹ viền chữ
-    blur = cv2.GaussianBlur(norm, (0, 0), 1.0)
-    sharp = cv2.addWeighted(norm, 1.35, blur, -0.35, 0)
+    # Kéo tương phản dịu để nét chữ đậm vừa phải, giữ đủ dấu hỏi/ngã/nặng
+    norm = np.clip((norm.astype(np.float32) - 18.0) * (255.0 / 230.0), 0, 255).astype(np.uint8)
+    blur = cv2.GaussianBlur(norm, (0, 0), 0.8)
+    sharp = cv2.addWeighted(norm, 1.18, blur, -0.18, 0)
     return sharp
 
 
 def ocr_tesseract(image_path: str) -> str:
-    """Trích xuất văn bản bằng Tesseract OCR sau khi căn thẳng và làm sắc nét."""
+    """Trích xuất văn bản theo từng dòng thẳng hàng bằng Tesseract OCR (--psm 6)."""
     deskewed_bgr, _ = auto_deskew_image(image_path)
     enhanced = _enhance_for_tesseract(deskewed_bgr)
     pil_img = Image.fromarray(enhanced)
-    text = pytesseract.image_to_string(pil_img, lang="vie+eng", config="--oem 1 --psm 3")
+    # Dùng --psm 6 để đọc tuần tự từng dòng từ trên xuống, tránh bị xáo trộn cột như --psm 3
+    text = pytesseract.image_to_string(pil_img, lang="vie+eng", config="--oem 1 --psm 6")
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     return "\n".join(lines)
 

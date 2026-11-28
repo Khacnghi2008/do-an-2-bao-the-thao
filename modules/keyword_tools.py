@@ -4,10 +4,11 @@ import urllib.request
 import unicodedata
 import yake
 
+# Từ dừng và từ nối chung chung cấm đứng đầu hoặc cuối bất kỳ từ khóa nào
 BOUNDARY_STOPWORDS = {
     "và", "của", "là", "có", "trong", "cho", "với", "được", "các", "những",
     "một", "hai", "ba", "bốn", "năm", "người", "này", "đó", "ấy", "kia",
-    "đã", "đang", "sẽ", "tại", "khi", "lúc", "từ", "đến", "trên", "dưới",
+    "đã", "đang", "ang", "sẽ", "tại", "khi", "lúc", "từ", "đến", "trên", "dưới",
     "về", "sau", "trước", "cũng", "như", "nhưng", "vì", "nên", "bởi", "để",
     "tiếp", "tục", "nhanh", "chóng", "rất", "vẫn", "còn", "côn", "từng", "thậm",
     "chí", "đáng", "chú", "ý", "tạo", "ra", "lên", "xuống", "vào", "lại",
@@ -24,28 +25,45 @@ BOUNDARY_STOPWORDS = {
     "hành", "hiệu", "liên", "an", "ủi", "thứ", "bậc", "trung", "bình",
     "tổ", "chức", "nhân", "tố", "sự", "xuất", "sắc", "sức", "mạnh", "thế",
     "trận", "điều", "bước", "phải", "mất", "vị", "trí", "lập", "đạt", "giành",
-    "sở", "hữu", "động", "dong", "viên", "tấm", "ghi", "dấu", "áp", "ap",
-    "chót", "án", "đời", "lôi", "peace", "live", "sports", "press",
-    "link", "nội", "dung", "dân", "trí", "tác", "giả", "ảnh", "nguồn", "ngày",
-    "bài", "báo", "nay", "lần", "mới", "vừa", "tự", "tin", "cao", "biến", "hóa",
+    "sở", "hữu", "vận", "van", "động", "dong", "viên", "vien", "tấm", "ghi",
+    "dấu", "áp", "ap", "chót", "án", "đời", "lôi", "gần", "gan", "ngày", "ngay",
+    "thi", "đấu", "dau", "đoàn", "doan", "hội", "hoi", "khu", "khuyết", "tật",
+    "peace", "live", "sports", "press", "cats", "drts", "hi", "cv", "bằng",
+    "link", "nội", "dung", "dân", "trí", "tác", "giả", "ảnh", "nguồn", "bài",
+    "báo", "nay", "lần", "mới", "vừa", "tự", "tin", "cao", "biến", "hóa",
     "đối", "thủ", "chính", "thất", "bại", "chiến", "thắng", "phần", "thưởng",
-    "quả", "giới", "hàng", "top", "gồm", "đề", "cập", "phạt", "khiến"
+    "quả", "giới", "hàng", "top", "gồm", "đề", "cập", "phạt", "khiến", "giải"
 }
 
 VIETNAMESE_STOPWORDS = list(BOUNDARY_STOPWORDS)
 
+# Từ neo thực sự đặc trưng cho thể thao (không chứa từ chung chung như 'thi', 'van', 'ngay')
 SPORTS_DOMAIN_ANCHORS = {
-    "bong", "chuyen", "da", "boi", "loi", "co", "vua", "chop", "pool",
+    "bong", "chuyen", "boi", "loi", "vua", "chop", "pool",
     "cup", "league", "games", "para", "asean", "avc", "nations", "premier",
-    "vo", "dich", "chung", "ket", "ban", "vong", "bang", "hang", "hcv",
-    "hcb", "hcd", "huy", "chuong", "hlv", "tuyen", "doi", "tay", "kinh",
-    "ngu", "ky", "thu", "vdv", "van", "cam", "thi", "dau", "tu", "do",
-    "ech", "buom", "hon", "hop", "tiep", "suc", "set", "cau", "long",
-    "quan", "vot", "dien", "billiards", "chau", "viet", "nam", "campuchia",
-    "kazakhstan", "ronaldo", "bo", "dao", "nha", "florida"
+    "vo", "dich", "chung", "ket", "ban", "vong", "bang", "hcv",
+    "hcb", "hcd", "huy", "chuong", "hlv", "tuyen", "kinh", "ngu",
+    "billiards", "cam", "tu", "ech", "buom", "hon", "hop", "tiep", "suc",
+    "cau", "long", "quan", "vot", "dien", "kazakhstan", "ronaldo",
+    "bo", "dao", "nha", "campuchia", "florida"
 }
 
-# Bảng ký tự tiếng Việt hợp lệ (chặn ký tự lạ ngoài tiếng Việt như ä, ö, ü, ñ...)
+# Các địa danh / tổ chức / quốc gia để tách riêng khỏi danh sách tên VĐV
+PLACE_AND_ORG_NORMS = {
+    "viet nam", "campuchia", "kazakhstan", "han quoc", "trung quoc", "nhat ban",
+    "thai lan", "indonesia", "bo dao nha", "tay ban nha", "florida", "dong nam a",
+    "chau a", "my", "lien doan", "hoi dong", "ban nghiep du", "luat ky luat",
+    "dai hoi", "dan tri", "cambodia press", "bong da", "bong chuyen", "boi loi",
+    "co vua", "co chop", "viet"
+}
+
+# Những từ mở đầu câu không bao giờ là họ của tên vận động viên
+NON_PERSON_START_WORDS = BOUNDARY_STOPWORDS | {
+    "nam", "nữ", "đại", "liên", "đội", "tuyển", "vòng", "tranh", "phục",
+    "hạng", "châu", "đông", "tây", "bắc", "chủ", "thứ", "hội", "luật",
+    "ban", "cúp", "môn", "kết", "hành", "đối", "trước", "sau", "tuy", "dù"
+}
+
 VALID_VN_ALPHABET = set(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
     "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
@@ -59,6 +77,13 @@ VN_ACCENTED_RE = re.compile(
 
 ALLOWED_SPORTS_CODES = re.compile(
     r"^(?:u\d{2}|f1|cr7|s\d+|sb\d+|sm\d+|b\d+(?:b\d+)?|\d+x\d+m|\d+m|20\d{2}|hcv|hcb|hcđ|hlv|avc|btc|fpf)$",
+    re.IGNORECASE,
+)
+
+TOURNAMENT_PAT = re.compile(
+    r"\b(?:ASEAN\s+Para\s+Games|Para\s+Games|SEA\s+Games|AVC\s+Nations\s+Cup|AVC\s+Cup|"
+    r"Nations\s+League|Premier\s+League\s+Pool|Premier\s+League|Champions\s+League|"
+    r"World\s+Cup|AFF\s+Cup|Asian\s+Cup|Olympic)(?:\s+20\d{2})?\b",
     re.IGNORECASE,
 )
 
@@ -136,8 +161,8 @@ def _fetch_url_metadata(url: str) -> dict:
 
 def _clean_ocr_noise_chars(text: str) -> str:
     text = _nfc(text)
-    # Xóa watermark ảnh nền thường gặp
-    text = re.sub(r"\b(?:DRTS|SPORTS)[:\s\-]*LIVE\b[^\n]*", " ", text, flags=re.IGNORECASE)
+    # Xóa watermark ảnh nền (SPORTS:LIVE IN PEACE, CATS*LIVE IN PEACE, DRTS:LIVE...)
+    text = re.sub(r"\b[A-Z0-9*:\-]{2,12}\s*LIVE\s+(?:IN|TÝ|TY)?\s*PEACE\b[^\n]*", " ", text, flags=re.IGNORECASE)
     text = re.sub(r"[;:\-_~^*+=<>|\\\/]{1,3}(?=\s|$)", "", text)
     text = re.sub(r"(?<=\s)[^\w\sÀ-ỹ,.!?()\"'–-]+(?=\s|$)", " ", text)
     return " ".join(text.split()).strip(" ,;:-_")
@@ -280,7 +305,7 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
 
 
 def _is_corrupted_token(word: str) -> bool:
-    """Chặn từ lỗi OCR, ký tự lạ ngoài bảng chữ cái Việt/Anh và từ sai quy tắc âm tiết (vd: Omén)."""
+    """Chặn từ lỗi OCR, ký tự lạ ngoài tiếng Việt/Anh và từ sai quy tắc âm tiết (vd: Omén)."""
     w = _nfc(word).strip()
     if not w:
         return True
@@ -295,7 +320,6 @@ def _is_corrupted_token(word: str) -> bool:
     if re.search(r"(.)\1\1", w.lower()):
         return True
 
-    # Quy tắc âm tiết tiếng Việt: mỗi từ có dấu chỉ có ĐÚNG 1 cụm nguyên âm liền nhau
     if VN_ACCENTED_RE.search(w):
         if len(w) > 8:
             return True
@@ -309,33 +333,123 @@ def _is_corrupted_token(word: str) -> bool:
     return False
 
 
-def _extract_sports_phrases(text: str) -> list[str]:
-    """Nhận diện trọn vẹn các cụm thuật ngữ, giải đấu và sự kiện chuyên ngành báo thể thao."""
+def _extract_tournaments(text: str) -> list[str]:
+    """Nhóm ưu tiên 2: Trích xuất chính xác tên các giải đấu thể thao."""
+    text = _nfc(text)
+    found = []
+    seen = set()
+    for m in TOURNAMENT_PAT.finditer(text):
+        phrase = " ".join(m.group(0).split()).strip(" ,.;:()")
+        norm = _remove_accents(phrase).lower()
+        if phrase and norm not in seen and not any(_is_corrupted_token(w) for w in phrase.split()):
+            seen.add(norm)
+            found.append(phrase)
+    # Ưu tiên bản đầy đủ hơn (vd: 'ASEAN Para Games 2023' đứng trước 'Para Games 2023')
+    found.sort(key=len, reverse=True)
+    return found
+
+
+def _extract_athletes_and_coaches(text: str) -> list[str]:
+    """Nhóm ưu tiên 1: Trích xuất tên vận động viên và HLV (bắt cả tên đi kèm chức danh và tên riêng)."""
+    text = _nfc(text)
+    cap_word = r"[A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ][a-zàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵA-ZĐ]*"
+
+    role_pat = re.compile(
+        r"\b(?P<role>HLV|[Hh]uấn\s+luyện\s+viên|"
+        r"(?:[Nn]ữ|[Nn]am)?\s*[Kk][iì]nh\s+ng[uư]|"
+        r"(?:[Nn]ữ|[Nn]am)?\s*[Vv][aậ]n\s+[dđ][oộ]ng\s+vi[eê]n|"
+        r"VĐV|[Tt]ay\s+c[oơ]|[Cc][oơ]\s+th[uủ]|[Kk][yỳ]\s+th[uủ]|[Cc][aầ]u\s+th[uủ]|[Ss]i[eê]u\s+sao)"
+        r"(?:\s+(?:số\s+một\s+Việt\s+Nam|Việt\s+Nam|trẻ\s+\d+\s+tuổi(?:\s+người\s+" + cap_word + r")?\s+là))?"
+        r"\s+(?P<name>" + cap_word + r"(?:\s+" + cap_word + r"){1,3})\b"
+    )
+
+    athletes = []
+    seen = set()
+
+    def _add_candidate(cand: str):
+        c = cand.strip(" ,.;:()-")
+        words = c.split()
+        if not words or len(c) < 4:
+            return
+        if any(_is_corrupted_token(w) for w in words):
+            return
+        norm = _remove_accents(c).lower()
+        if TOURNAMENT_PAT.search(c):
+            return
+        if norm in PLACE_AND_ORG_NORMS or any(p == norm for p in PLACE_AND_ORG_NORMS):
+            return
+        if norm not in seen:
+            seen.add(norm)
+            athletes.append(c)
+
+    # 1. Bắt tên đi kèm chức danh (vd: 'nữ kình ngư Trịnh Thị Bích Như' -> 'Trịnh Thị Bích Như', 'HLV Tuấn Kiệt' -> 'HLV Tuấn Kiệt')
+    for m in role_pat.finditer(text):
+        role_txt = m.group("role").strip().lower()
+        name_txt = m.group("name").strip()
+        if name_txt.split()[0].lower() in NON_PERSON_START_WORDS:
+            continue
+        if "hlv" in role_txt or "huấn luyện viên" in role_txt:
+            _add_candidate(f"HLV {name_txt}")
+        else:
+            _add_candidate(name_txt)
+
+    # 2. Bắt tên riêng 2-4 từ viết hoa liên tiếp không phải địa danh/tổ chức/giải đấu
+    for m in re.finditer(rf"\b{cap_word}(?:\s+{cap_word}){{1,3}}\b", text):
+        cand = m.group(0).strip()
+        words = cand.split()
+        if words[0].lower() in NON_PERSON_START_WORDS or words[-1].lower() in BOUNDARY_STOPWORDS:
+            continue
+        norm = _remove_accents(cand).lower()
+        if any(p in norm for p in PLACE_AND_ORG_NORMS):
+            continue
+        _add_candidate(cand)
+
+    # 3. Bắt tên riêng nổi tiếng 1 từ đứng giữa câu (vd: Ronaldo, Messi)
+    for m in re.finditer(rf"(?<=[a-zà-ỹ,\(]\s)({cap_word})\b", text):
+        w = m.group(1).strip()
+        w_norm = _remove_accents(w).lower()
+        if len(w) >= 6 and w.lower() not in NON_PERSON_START_WORDS and w_norm not in PLACE_AND_ORG_NORMS:
+            # Không lấy trùng nếu đã có họ tên đầy đủ chứa từ đó
+            if not any(w_norm in s.split() for s in seen):
+                _add_candidate(w)
+
+    return athletes
+
+
+def _extract_match_info_phrases(text: str) -> list[str]:
+    """Nhóm ưu tiên 3: Trích xuất thông tin nhận diện trận đấu (môn, đội tuyển, đối thủ, thành tích)."""
     text = _nfc(text)
     patterns = [
-        # Giải đấu kèm năm (không phân biệt chữ hoa/thường vì OCR có thể đọc 'para Games')
-        (r"\b(?:ASEAN\s+Para\s+Games|Para\s+Games|SEA\s+Games|AVC\s+Nations\s+Cup|AVC\s+Cup|Nations\s+League|Premier\s+League\s+Pool|Premier\s+League|Champions\s+League|World\s+Cup|AFF\s+Cup|Asian\s+Cup|Olympic)(?:\s+20\d{2})?\b", re.IGNORECASE),
         # Môn thi đấu / đội tuyển kèm quốc gia
         (r"\b(?:Liên\s+đoàn\s+)?(?:đội\s+tuyển\s+|tuyển\s+)?(?:bóng\s+chuyền(?:\s+(?:nữ|nam))?|bóng\s+đá(?:\s+(?:nữ|nam))?|bơi\s+lội|cờ\s+vua|cờ\s+chớp|billiards|điền\s+kinh|cầu\s+lông|quần\s+vợt|bóng\s+rổ|bóng\s+bàn)(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+){0,3}\b", 0),
         (r"\bđội\s+tuyển(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+){1,3}\b", 0),
-        # Chức danh + Tên riêng
-        (r"\b(?:HLV|tay\s+cơ|kình\s+ngư|kỳ\s+thủ)\s+[A-ZĐÀ-Ỹ][a-zà-ỹA-ZĐ]+(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹA-ZĐ]+){1,3}\b", 0),
-        # Thành tích & sự kiện thể thao
-        (r"\b(?:cấm\s+thi\s+đấu\s+\d+\s+ngày|hạng\s+ba\s+châu\s+Á|tranh\s+hạng\s+ba|vô\s+địch\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]+(?:\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]+){0,2}|cú\s+đúp\s+HCV|\d+\s+HCV|huy\s+chương\s+(?:vàng|bạc|đồng)|chung\s+kết|bán\s+kết)\b", 0),
+        # Thành tích, kỷ lục, án phạt, vòng đấu đặc trưng
+        (r"\b(?:cấm\s+thi\s+đấu\s+\d+\s+ngày|hạng\s+ba\s+châu\s+Á|tranh\s+hạng\s+ba|vô\s+địch\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]+(?:\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]+){0,2}|cú\s+đúp\s+HCV|\d+\s+HCV|huy\s+chương\s+(?:vàng|bạc|đồng)|chung\s+kết|bán\s+kết|phạt\s+\d+\s+euro)\b", 0),
         # Nội dung bơi lội / điền kinh
         (r"\b(?:tiếp\s+sức\s+\d+x\d+m|\d+m\s+(?:tự\s+do|bơi\s+ếch|bơi\s+bướm|hỗn\s+hợp)(?:\s+(?:nam|nữ))?(?:\s+[A-Z]{1,2}\d)?)\b", 0),
     ]
     found = []
+    seen = set()
     for pat, flags in patterns:
         for m in re.finditer(pat, text, flags):
             phrase = " ".join(m.group(0).split()).strip(" ,.;:()")
-            if phrase and not any(_is_corrupted_token(w) for w in phrase.split()):
+            norm = _remove_accents(phrase).lower()
+            if phrase and norm not in seen and not any(_is_corrupted_token(w) for w in phrase.split()):
+                seen.add(norm)
                 found.append(phrase)
+
+    # Bổ sung tên đối thủ / địa điểm tổ chức nổi bật (vd: Kazakhstan, Campuchia, Florida)
+    for place in ["Kazakhstan", "Hàn Quốc", "Campuchia", "Florida", "Bồ Đào Nha", "Tây Ban Nha", "Indonesia", "Thái Lan"]:
+        if re.search(rf"\b{re.escape(place)}\b", text, flags=re.IGNORECASE):
+            p_norm = _remove_accents(place).lower()
+            if p_norm not in seen and not any(p_norm in s for s in seen):
+                seen.add(p_norm)
+                found.append(place)
+
     return found
 
 
 def _extract_proper_nouns(text: str) -> list[str]:
-    """Nhận diện các thực thể tên riêng nguyên vẹn (VĐV, HLV, đội bóng, quốc gia, giải đấu)."""
     text = _nfc(text)
     cap_word = r"[A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ][a-zàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵA-ZĐ]*"
     multi = re.findall(rf"\b{cap_word}(?:\s+{cap_word}){{1,3}}(?:\s+20\d{{2}})?\b", text)
@@ -454,32 +568,66 @@ def _deduplicate_keywords(candidates: list[str], top_n: int, reference_text: str
     return final
 
 
+def _assemble_balanced_keywords(
+    athletes: list[str],
+    tournaments: list[str],
+    match_infos: list[str],
+    algo_ranked: list[str],
+    reference_text: str,
+    all_entities: list[str],
+    top_n: int,
+) -> list[str]:
+    """
+    Ghép danh sách từ khóa theo thứ tự ưu tiên chuẩn báo thể thao:
+    1) Tên VĐV / HLV (tối đa 2 suất đầu)
+    2) Tên giải đấu (1 suất)
+    3) Thông tin nhận diện trận đấu / môn / thành tích (2 suất)
+    4) Các ứng viên còn lại & kết quả từ YAKE!/KeyBERT
+    """
+    clean_athletes = _deduplicate_keywords(athletes, top_n, reference_text, all_entities)
+    clean_tournaments = _deduplicate_keywords(tournaments, top_n, reference_text, all_entities)
+    clean_matches = _deduplicate_keywords(match_infos, top_n, reference_text, all_entities)
+
+    ordered_pool = (
+        clean_athletes[:2]
+        + clean_tournaments[:1]
+        + clean_matches[:2]
+        + clean_athletes[2:]
+        + clean_tournaments[1:]
+        + clean_matches[2:]
+        + algo_ranked
+    )
+    return _deduplicate_keywords(ordered_pool, top_n, reference_text, all_entities)
+
+
 def extract_keywords_yake(text: str, top_n: int = 6, parsed: dict = None) -> list[str]:
-    """Rút từ khóa thể thao sạch bằng YAKE! kết hợp ưu tiên cụm thuật ngữ thể thao & tiêu đề."""
+    """Rút từ khóa thể thao bằng YAKE! với cơ chế ưu tiên VĐV -> Giải đấu -> Thông tin trận đấu."""
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
     combined_text = ". ".join(filter(None, [info["detected_title"], info["clean_body"]]))
     if not combined_text.strip():
         return []
 
-    title_entities = _extract_proper_nouns(info["detected_title"]) if info["detected_title"] else []
-    body_entities = _extract_proper_nouns(info["clean_body"])
-    all_entities = title_entities + body_entities
-    sports_phrases = _extract_sports_phrases(combined_text)
+    athletes = _extract_athletes_and_coaches(combined_text)
+    tournaments = _extract_tournaments(combined_text)
+    match_infos = _extract_match_info_phrases(combined_text)
+    all_entities = athletes + tournaments + _extract_proper_nouns(combined_text)
 
-    kw_extractor = yake.KeywordExtractor(lan="vi", n=4, dedupLim=0.65, top=40)
+    kw_extractor = yake.KeywordExtractor(lan="vi", n=4, dedupLim=0.65, top=35)
     yake_raw = [kw for kw, _ in kw_extractor.extract_keywords(combined_text)]
 
-    # Ưu tiên cụm thuật ngữ thể thao trọn vẹn + thực thể từ tiêu đề trước các cụm n-gram rời rạc
-    return _deduplicate_keywords(
-        sports_phrases + title_entities + yake_raw + body_entities,
-        top_n,
-        combined_text,
-        all_entities,
+    return _assemble_balanced_keywords(
+        athletes=athletes,
+        tournaments=tournaments,
+        match_infos=match_infos,
+        algo_ranked=yake_raw,
+        reference_text=combined_text,
+        all_entities=all_entities,
+        top_n=top_n,
     )
 
 
 def extract_keywords_keybert(text: str, top_n: int = 6, parsed: dict = None) -> list[str]:
-    """Rút từ khóa thể thao sạch bằng KeyBERT theo hướng Candidate Generation + Semantic Ranking."""
+    """Rút từ khóa thể thao bằng KeyBERT kết hợp ưu tiên VĐV -> Giải đấu -> Thông tin trận đấu."""
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
     rich_text = ". ".join(filter(None, [
         info["detected_title"],
@@ -489,13 +637,13 @@ def extract_keywords_keybert(text: str, top_n: int = 6, parsed: dict = None) -> 
     if not rich_text.strip():
         return []
 
-    title_entities = _extract_proper_nouns(info["detected_title"]) if info["detected_title"] else []
-    body_entities = _extract_proper_nouns(info["clean_body"])
-    all_entities = title_entities + body_entities
-    sports_phrases = _extract_sports_phrases(rich_text)
+    athletes = _extract_athletes_and_coaches(rich_text)
+    tournaments = _extract_tournaments(rich_text)
+    match_infos = _extract_match_info_phrases(rich_text)
+    all_entities = athletes + tournaments + _extract_proper_nouns(rich_text)
 
     candidate_pool = _deduplicate_keywords(
-        sports_phrases + all_entities,
+        athletes + tournaments + match_infos + all_entities,
         top_n=25,
         reference_text=rich_text,
         entities=all_entities,
@@ -512,7 +660,7 @@ def extract_keywords_keybert(text: str, top_n: int = 6, parsed: dict = None) -> 
                 stop_words=None,
                 use_mmr=True,
                 diversity=0.55,
-                top_n=min(top_n + 2, len(candidate_pool)),
+                top_n=min(top_n + 4, len(candidate_pool)),
             )
             kb_ranked = [kw for kw, _ in kb_raw]
         except Exception:
@@ -532,4 +680,12 @@ def extract_keywords_keybert(text: str, top_n: int = 6, parsed: dict = None) -> 
         except Exception:
             pass
 
-    return _deduplicate_keywords(kb_ranked + sports_phrases + title_entities, top_n, rich_text, all_entities)
+    return _assemble_balanced_keywords(
+        athletes=athletes,
+        tournaments=tournaments,
+        match_infos=match_infos,
+        algo_ranked=kb_ranked,
+        reference_text=rich_text,
+        all_entities=all_entities,
+        top_n=top_n,
+    )
