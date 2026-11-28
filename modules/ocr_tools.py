@@ -112,7 +112,9 @@ def _estimate_skew_angle(img_bgr: np.ndarray) -> float:
 
     rad2 = np.radians(np.array(angles) * 2.0)
     w_arr = np.array(weights, dtype=np.float64)
-    mean_ang = 0.5 * float(np.degrees(np.arctan2(np.sum(w_arr * np.sin(rad2)), np.sum(w_arr * np.cos(rad2)))))
+    mean_ang = 0.5 * float(
+        np.degrees(np.arctan2(np.sum(w_arr * np.sin(rad2)), np.sum(w_arr * np.cos(rad2))))
+    )
     return max(-88.0, min(88.0, mean_ang))
 
 
@@ -135,7 +137,6 @@ def auto_deskew_image(image_path: str) -> tuple[np.ndarray, float]:
     img_bgr = _resize_if_large(_read_image_bgr(image_path))
     total_angle = 0.0
 
-    # Bước 1: Kiểm tra góc xoay thô 90/180/270
     coarse_rot = _check_osd_orientation(img_bgr)
     if coarse_rot == 90:
         img_bgr = cv2.rotate(img_bgr, cv2.ROTATE_90_CLOCKWISE)
@@ -147,13 +148,11 @@ def auto_deskew_image(image_path: str) -> tuple[np.ndarray, float]:
         img_bgr = cv2.rotate(img_bgr, cv2.ROTATE_90_COUNTERCLOCKWISE)
         total_angle += 90.0
 
-    # Bước 2: Căn thẳng góc nghiêng chi tiết
     fine_angle = _estimate_skew_angle(img_bgr)
     if abs(fine_angle) >= 1.2:
         img_bgr = _rotate_image_bound(img_bgr, fine_angle)
         total_angle += fine_angle
 
-    # Bước 3: Kiểm tra lại nếu bị lộn ngược 180° sau khi căn thẳng
     if _check_osd_orientation(img_bgr) == 180:
         img_bgr = cv2.rotate(img_bgr, cv2.ROTATE_180)
         total_angle += 180.0
@@ -161,12 +160,34 @@ def auto_deskew_image(image_path: str) -> tuple[np.ndarray, float]:
     return img_bgr, total_angle
 
 
+def _enhance_for_tesseract(img_bgr: np.ndarray) -> np.ndarray:
+    """Làm trắng nền giấy, khử bóng đổ và tăng nét dấu tiếng Việt cho Tesseract."""
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape[:2]
+    if max(h, w) < 1800:
+        scale = 1800.0 / float(max(h, w))
+        gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
+
+    # Ước lượng nền giấy và chia nền để chuyển giấy xám/bóng đổ thành nền trắng đều
+    dilated_bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    bg = cv2.GaussianBlur(dilated_bg, (51, 51), 0)
+    norm = cv2.divide(gray, np.maximum(bg, 1), scale=255)
+
+    # Kéo tương phản mượt để nét chữ đậm rõ mà vẫn giữ nguyên các dấu nhỏ (hỏi, ngã, nặng)
+    norm = np.clip((norm.astype(np.float32) - 35.0) * (255.0 / 210.0), 0, 255).astype(np.uint8)
+
+    # Làm nét nhẹ viền chữ
+    blur = cv2.GaussianBlur(norm, (0, 0), 1.0)
+    sharp = cv2.addWeighted(norm, 1.35, blur, -0.35, 0)
+    return sharp
+
+
 def ocr_tesseract(image_path: str) -> str:
-    """Trích xuất văn bản bằng Tesseract OCR (giữ cấu trúc từng dòng)."""
+    """Trích xuất văn bản bằng Tesseract OCR sau khi căn thẳng và làm sắc nét."""
     deskewed_bgr, _ = auto_deskew_image(image_path)
-    gray = cv2.cvtColor(deskewed_bgr, cv2.COLOR_BGR2GRAY)
-    pil_img = Image.fromarray(gray)
-    text = pytesseract.image_to_string(pil_img, lang="vie+eng", config="--psm 6")
+    enhanced = _enhance_for_tesseract(deskewed_bgr)
+    pil_img = Image.fromarray(enhanced)
+    text = pytesseract.image_to_string(pil_img, lang="vie+eng", config="--oem 1 --psm 3")
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     return "\n".join(lines)
 
