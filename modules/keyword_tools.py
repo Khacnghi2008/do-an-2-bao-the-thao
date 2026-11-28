@@ -36,7 +36,6 @@ def _decode_url_slug(url: str) -> str:
     if not parts:
         return ""
     slug = parts[-1]
-    # Bỏ dãy số ID dài ở cuối link (vd: -20260223110550978) hoặc link dạng print-2026...
     if slug.lower().startswith("print-"):
         return ""
     slug = re.sub(r'-\d{6,}$', '', slug)
@@ -63,7 +62,10 @@ def _fetch_url_metadata(url: str) -> dict:
                 )
                 if title_m:
                     title_clean = html.unescape(" ".join(title_m.group(1).split()))
-                    title_clean = re.sub(r'\s*[|\-–]\s*(?:Báo\s+)?(?:Dân trí|VnExpress|Tuổi Trẻ|Thanh Niên|VietNamNet|24h).*$', '', title_clean, flags=re.IGNORECASE).strip()
+                    title_clean = re.sub(
+                        r'\s*[|\-–]\s*(?:Báo\s+)?(?:Dân trí|VnExpress|Tuổi Trẻ|Thanh Niên|VietNamNet|24h).*$',
+                        '', title_clean, flags=re.IGNORECASE
+                    ).strip()
                     info["fetched_title"] = title_clean
                     info["url"] = resp.geturl()
                     info["valid"] = True
@@ -73,18 +75,17 @@ def _fetch_url_metadata(url: str) -> dict:
         pass
     return info
 
+def _clean_ocr_noise_chars(text: str) -> str:
+    """Loại bỏ ký tự đặc biệt rác dính vào từ và chuẩn hóa dấu câu."""
+    text = re.sub(r'[;:\-_~^*+=<>|\\\/]{1,3}(?=\s|$)', '', text)
+    text = re.sub(r'(?<=\s)[^\w\sÀ-ỹ,.!?()"\'–-]+(?=\s|$)', ' ', text)
+    return " ".join(text.split()).strip(" ,;:-_")
+
 def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
-    """
-    Phân tách cấu trúc văn bản OCR thành:
-    - detected_title: tiêu đề bài báo (từ header/tiêu đề chính hoặc trang gốc)
-    - detected_urls & url_info: link truy cập phát hiện được (kể cả khi bị ngắt xuống dòng)
-    - url_slug_text: nội dung giải mã từ đường dẫn URL
-    - noise_lines: các thông tin thừa (ngày giờ in, logo báo, tác giả, link, số trang)
-    - clean_body: nội dung bài báo sạch
-    """
+    """Phân tách cấu trúc văn bản OCR thành tiêu đề, link, thông tin thừa và nội dung sạch."""
     lines = [" ".join(l.split()) for l in str(raw_text).splitlines() if l.strip()]
 
-    # 1. Nối các đường link bị xuống dòng dở dang (vd: ...premier-league-\npool-2026...htm)
+    # 1. Nối các đường link bị xuống dòng dở dang
     merged_lines = []
     i = 0
     while i < len(lines):
@@ -114,7 +115,6 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
     )
 
     for idx, line in enumerate(merged_lines):
-        # Kiểm tra dòng chứa URL
         u_match = url_pattern.search(line)
         if u_match or re.match(r'^link\s+nội\s+dung', line, re.IGNORECASE):
             noise_lines.append(line)
@@ -127,16 +127,15 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
                 detected_urls.append(raw_url)
             continue
 
-        # Kiểm tra dòng header in trang dạng "11/22/26, 10:21 AM  Tiêu đề bài báo | Dân trí"
         header_match = re.search(r'(.{15,})\s*[|]\s*(?:Dân\s*trí|VnExpress|Tuổi\s*Trẻ|Thanh\s*Niên|24h)', line, re.IGNORECASE)
         if header_match:
             noise_lines.append(line)
             extracted_h = re.sub(r'^\d{1,2}[/-]\d{1,2}[/-]\d{2,4},?\s*\d{1,2}:\d{2}\s*(?:AM|PM)?\s*', '', header_match.group(1), flags=re.IGNORECASE).strip()
-            if len(extracted_h) >= 12:
+            extracted_h = _clean_ocr_noise_chars(extracted_h)
+            if len(extracted_h) >= 15 and extracted_h[0].isupper():
                 title_candidates.append(extracted_h)
             continue
 
-        # Lọc các thông tin thừa (ngày giờ in, tên tòa soạn, tác giả, số trang, chú thích nguồn ảnh)
         if (
             re.fullmatch(r'\d{1,2}[/-]\d{1,2}[/-]\d{2,4},?\s*\d{0,2}:?\d{0,2}\s*(?:AM|PM)?', line, re.IGNORECASE)
             or re.fullmatch(r'(?:dân\s*trí|dantri|vnexpress|tuổi\s*trẻ|thanh\s*niên)', line, re.IGNORECASE)
@@ -146,22 +145,26 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
             noise_lines.append(line)
             continue
 
-        # Bỏ phần "(Ảnh: ...)" ở cuối dòng nhưng giữ lại nội dung chính
         cleaned_line = re.sub(r'\(\s*Ảnh\s*:[^)]*\)', '', line, flags=re.IGNORECASE)
         cleaned_line = re.sub(r'^\(\s*Dân\s*trí\s*\)\s*[-–]?\s*', '', cleaned_line, flags=re.IGNORECASE)
         cleaned_line = re.sub(r'\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}:\d{2}\s*(?:AM|PM)?\b', ' ', cleaned_line, flags=re.IGNORECASE)
-        cleaned_line = " ".join(cleaned_line.split())
+        cleaned_line = _clean_ocr_noise_chars(cleaned_line)
 
         if not cleaned_line:
             continue
 
-        # Nếu là dòng ngắn ở phần đầu (không kết thúc bằng dấu chấm) -> ứng viên tiêu đề chính
-        if idx <= 4 and 20 <= len(cleaned_line) <= 120 and not cleaned_line.endswith("."):
+        # Chỉ nhận làm tiêu đề nếu đứng ở 2 dòng đầu, viết hoa chữ cái đầu, không có dấu phẩy/chấm cuối câu
+        if (
+            idx <= 1
+            and 25 <= len(cleaned_line) <= 110
+            and cleaned_line[0].isupper()
+            and not cleaned_line.endswith((".", ",", ";", ":"))
+            and cleaned_line.count(",") <= 1
+        ):
             title_candidates.append(cleaned_line)
 
         body_lines.append(cleaned_line)
 
-    # Khai thác thông tin từ URL tìm được (nếu có)
     url_info = {"url": "", "fetched_title": "", "fetched_desc": "", "valid": False}
     url_slug_text = ""
     if detected_urls:
@@ -170,21 +173,19 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
         if fetch_url:
             url_info = _fetch_url_metadata(best_url)
 
-    # Chọn tiêu đề tốt nhất (ưu tiên tiêu đề lấy từ link gốc > header/tiêu đề OCR)
     detected_title = ""
     if url_info.get("fetched_title"):
-        detected_title = url_info["fetched_title"]
+        detected_title = _clean_ocr_noise_chars(url_info["fetched_title"])
     elif title_candidates:
         detected_title = max(title_candidates, key=len)
 
-    # Làm sạch lỗi OCR (số ID dài >= 5 số, từ lỗi dính số như v4o, d1)
     clean_body = " ".join(body_lines)
     clean_body = re.sub(r'\b\d{5,}\b', ' ', clean_body)
     clean_body = re.sub(
         r'\b(?!(?:100m|200m|50m|4x50m|s4|s6|sb3|sb5|sm6|b1|b2b3|u23|u19|f1)\b)(?:[a-zA-ZÀ-ỹ]+\d+[a-zA-ZÀ-ỹ0-9]*|\d+[a-zA-ZÀ-ỹ]+)\b',
         ' ', clean_body, flags=re.IGNORECASE
     )
-    clean_body = " ".join(clean_body.split())
+    clean_body = _clean_ocr_noise_chars(clean_body)
 
     return {
         "detected_title": detected_title,
@@ -198,9 +199,7 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
 def _extract_proper_nouns(text: str) -> list[str]:
     """Nhận diện các thực thể tên riêng (cầu thủ, HLV, giải đấu, quốc gia, địa điểm)."""
     cap_word = r'[A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ][a-zàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵA-ZĐ0-9\-]*'
-    # Bắt cụm 2 đến 4 từ viết hoa liên tiếp (vd: Dương Quốc Hoàng, Premier League Pool, Việt Nam)
     multi = re.findall(rf'\b{cap_word}(?:\s+{cap_word}){{1,3}}\b', text)
-    # Bắt tên riêng 1 từ đặc trưng nằm giữa câu (không đứng ngay sau dấu chấm câu)
     single = re.findall(rf'(?<=[a-zà-ỹ,\(]\s){cap_word}\b', text)
 
     ignore = {
@@ -239,7 +238,6 @@ def _deduplicate_keywords(candidates: list[str], top_n: int) -> list[str]:
             continue
 
         norm = _remove_accents(kw_clean).lower()
-        # Bỏ qua nếu đã là chuỗi con của 1 từ khóa mạnh hơn đã chọn (hoặc trùng quá giống)
         if any(norm == fn or (norm in fn and len(words) <= 2) for fn in final_norms):
             continue
 
@@ -268,7 +266,6 @@ def extract_keywords_yake(text: str, top_n: int = 10, parsed: dict = None) -> li
 def extract_keywords_keybert(text: str, top_n: int = 10, parsed: dict = None) -> list[str]:
     """Rút từ khóa riêng biệt bằng KeyBERT kết hợp ưu tiên tiêu đề & tên riêng."""
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
-    # Lặp lại tiêu đề 2 lần trong ngữ cảnh để KeyBERT chấm trọng số cao cho ý chính
     rich_text = ". ".join(filter(None, [
         info["detected_title"],
         info["detected_title"],

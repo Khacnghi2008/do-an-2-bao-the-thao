@@ -58,7 +58,7 @@ if uploaded_file is not None:
                 parsed = parse_article_structure(raw_text, fetch_url=True)
 
             if parsed["detected_title"]:
-                st.success(f"**Tiêu đề nhận diện:** {parsed['detected_title']}")
+                st.info(f"Tiêu đề nhận diện: {parsed['detected_title']}")
 
             st.text_area("Nội dung bài báo đã làm sạch:", value=parsed["clean_body"] or raw_text, height=130)
 
