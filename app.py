@@ -18,8 +18,8 @@ st.caption("Đồ án 2 - Nhập môn Công nghệ Thông tin | Luồng xử lý
 
 with st.sidebar:
     st.header("Cấu hình Hệ thống")
-    ocr_choice = st.selectbox("Công cụ OCR", ["EasyOCR", "Tesseract OCR"])
-    kw_choice = st.selectbox("Công cụ Trích xuất Từ khóa", ["KeyBERT", "YAKE!"])
+    ocr_choice = st.selectbox("Công cụ OCR", ["Tesseract OCR", "EasyOCR"])
+    kw_choice = st.selectbox("Công cụ Trích xuất Từ khóa", ["YAKE!", "KeyBERT"])
     num_kw_search = st.slider("Số từ khóa độc lập dùng để tìm kiếm", min_value=2, max_value=6, value=5)
     max_res = st.slider("Số bài báo hiển thị", min_value=5, max_value=12, value=8)
     show_deskew = st.checkbox("Hiển thị ảnh sau khi tự động xoay thẳng", value=True)
@@ -35,14 +35,14 @@ if uploaded_file is not None:
 
     with col1:
         st.subheader("1. Hình ảnh đầu vào")
-        st.image(uploaded_file, use_container_width=True)
+        st.image(uploaded_file, width="stretch")
 
         if show_deskew:
             deskewed_bgr, angle = auto_deskew_image(tmp_path)
             if abs(angle) >= 1.2:
                 deskewed_rgb = cv2.cvtColor(deskewed_bgr, cv2.COLOR_BGR2RGB)
                 st.caption(f"Ảnh sau khi tự động căn thẳng (góc hiệu chỉnh: {angle:+.1f}°)")
-                st.image(deskewed_rgb, use_container_width=True)
+                st.image(deskewed_rgb, width="stretch")
 
     with col2:
         with st.spinner("Đang căn thẳng ảnh và nhận dạng chữ (OCR)..."):
@@ -89,7 +89,7 @@ if uploaded_file is not None:
                         num_keywords=num_kw_search,
                         max_results=max_res,
                         title_hint=parsed["detected_title"],
-                        direct_source=parsed["url_info"]
+                        direct_source=parsed["url_info"],
                     )
 
                 st.subheader("4. Bài báo liên quan (Ưu tiên khớp nhiều từ khóa nhất)")
