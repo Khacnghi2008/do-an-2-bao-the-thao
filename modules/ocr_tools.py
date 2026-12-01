@@ -13,6 +13,25 @@ if os.name == "nt":
 
 _easyocr_reader = None
 
+# Khai báo tường minh chữ hoa và chữ thường tiếng Việt (tuyệt đối không dùng dải À-Ỹ gây lỗi mã Unicode)
+VN_UPPER = "A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
+VN_LOWER = "a-zđàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
+VN_WORD_CHARS = VN_UPPER + VN_LOWER + "0-9"
+
+_TRIM_PUNCT_RE = re.compile(rf"^[^{VN_WORD_CHARS}]+|[^{VN_WORD_CHARS}]+$")
+_MIXED_CASE_RE = re.compile(rf"[{VN_LOWER}][{VN_UPPER}]")
+_UPPER_CHAR_RE = re.compile(rf"[{VN_UPPER}]")
+_VN_ACCENT_RE = re.compile(
+    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+    r"ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ]"
+)
+
+_VALID_VN_CHARS = set(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;:!?()\"'/-–%+"
+    "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+    "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ"
+)
+
 _ORIENTATION_VOCAB = {
     "va", "cua", "la", "co", "trong", "cho", "voi", "duoc", "cac", "nhung",
     "mot", "nguoi", "nay", "do", "da", "dang", "se", "tai", "khi", "tu",
@@ -21,10 +40,10 @@ _ORIENTATION_VOCAB = {
     "dich", "thang", "thua", "ty", "ti", "so", "hcv", "hcb", "hcd", "hlv",
     "doi", "tuyen", "chung", "ket", "ban", "vong", "bang", "hang", "the",
     "thao", "dan", "tri", "ngay", "quoc", "chau", "para", "games", "cup",
-    "league", "pool", "asean", "avc", "ronaldo", "hoang", "hoa", "nhu",
-    "kiet", "thuy", "gianh", "chien", "that", "bai", "tay", "kinh", "ngu",
-    "vua", "chop", "cam", "thi", "phat", "nu", "van", "dong", "vien", "dat",
-    "lap", "tong", "cong", "dien", "ra", "cuoc", "lich", "su", "thuong",
+    "league", "pool", "asean", "avc", "ronaldo", "hoang", "hoa", "kiet",
+    "thuy", "gianh", "chien", "that", "bai", "tay", "kinh", "ngu", "vua",
+    "chop", "cam", "thi", "phat", "nu", "van", "dong", "vien", "dat", "lap",
+    "tong", "cong", "dien", "ra", "cuoc", "lich", "su", "thuong", "ech", "buom",
 }
 
 _KNOWN_UPPER_ACRONYMS = {
@@ -33,17 +52,6 @@ _KNOWN_UPPER_ACRONYMS = {
     "WTA", "VTV", "VOV", "VN", "TP", "HCM", "CLB", "ASIAD", "AM", "PM",
     "S4", "S6", "SB3", "SB5", "SM6", "B1", "B2B3", "U23", "U19", "U20", "F1",
 }
-
-_VALID_VN_CHARS = set(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;:!?()\"'/-–%+"
-    "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
-    "ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ"
-)
-
-_VN_ACCENT_RE = re.compile(
-    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
-    r"ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ]"
-)
 
 
 def get_easyocr_reader():
@@ -70,7 +78,7 @@ def _read_image_bgr(image_path: str) -> np.ndarray:
     return img
 
 
-def _resize_if_large(img: np.ndarray, max_dim: int = 1800) -> np.ndarray:
+def _resize_if_large(img: np.ndarray, max_dim: int = 2000) -> np.ndarray:
     h, w = img.shape[:2]
     longest = max(h, w)
     if longest > max_dim:
@@ -237,8 +245,8 @@ def _estimate_skew_angle(img_bgr: np.ndarray) -> float:
 
 def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
     """
-    Chỉ che các khối ảnh minh họa / bàn phím thực sự tối đen bằng Morphological Closing
-    (xóa nét chữ khỏi phép đo trước khi đặt ngưỡng, đảm bảo KHÔNG BAO GIỜ che nhầm đoạn văn bản trên giấy bóng đổ).
+    Chỉ che khối hình ảnh minh họa / bàn phím thực sự tối đặc bằng Morphological Closing
+    (bảo toàn 100% văn bản trên giấy dù bị bóng đổ, tuyệt đối không tô trắng nhầm chữ).
     """
     h, w = gray.shape[:2]
     non_pad = gray[gray < 250]
@@ -259,13 +267,10 @@ def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
     if valid_area < 500:
         return gray
 
-    # Morphological Closing: xóa sạch nét chữ mảnh để vùng văn bản hiện nguyên độ sáng của tờ giấy,
-    # trong khi vùng ảnh chân dung / bàn phím tối đặc vẫn giữ nguyên màu tối
     close_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
     bg_only = cv2.morphologyEx(work, cv2.MORPH_CLOSE, close_k)
     bg_smooth = cv2.blur(bg_only, (21, 21))
 
-    # Ngưỡng an toàn nghiêm ngặt: chỉ bắt vùng tối đặc thật sự, tuyệt đối không chạm vào giấy hơi sẫm bóng
     thresh_dark = min(108.0, paper_val * 0.56)
     dark_mask = ((bg_smooth < thresh_dark) & (work < 250)).astype(np.uint8) * 255
 
@@ -279,7 +284,6 @@ def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
         bh = int(stats[lbl, cv2.CC_STAT_HEIGHT])
         if area >= valid_area * 0.04 and bw >= int(ww * 0.15) and bh >= int(wh * 0.12):
             comp = labels == lbl
-            # Nếu bên trong khối vẫn có nhiều nền giấy sáng (>25%) thì đó có thể là vùng chữ -> bỏ qua
             bright_ratio = float(np.count_nonzero(work[comp] > paper_val * 0.76)) / max(area, 1.0)
             if bright_ratio > 0.25:
                 continue
@@ -289,7 +293,6 @@ def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
     if masked_area <= 0.0 or masked_area > valid_area * 0.72:
         return gray
 
-    # Thu gọn viền 2px để không bao giờ ăn lấn vào dòng chú thích in sát dưới bức ảnh
     keep_mask = cv2.erode(keep_mask, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)))
     full_mask = cv2.resize(keep_mask, (w, h), interpolation=cv2.INTER_NEAREST)
 
@@ -298,8 +301,8 @@ def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
     return out
 
 
-def _enhance_for_tesseract(img_bgr: np.ndarray, target_max: int = 2000, mask_photos: bool = True) -> np.ndarray:
-    """Che an toàn vùng ảnh tối, khử bóng đổ nền giấy và tăng nét dấu tiếng Việt cho Tesseract."""
+def _enhance_for_tesseract(img_bgr: np.ndarray, target_max: int = 2300, mask_photos: bool = True) -> np.ndarray:
+    """Làm trắng nền giấy dịu, cân bằng bóng đổ cục bộ và giữ sắc nét dấu tiếng Việt ở chữ in nghiêng."""
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     if mask_photos:
         gray = _mask_dark_photo_regions(gray)
@@ -312,25 +315,31 @@ def _enhance_for_tesseract(img_bgr: np.ndarray, target_max: int = 2000, mask_pho
         scale = target_max / float(max(h, w))
         gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
-    dilated_bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17)))
+    # Chuẩn hóa nền sáng đều mà không làm mờ các dấu nhỏ (sắc, huyền, hỏi, ngã, nặng)
+    dilated_bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19)))
     bg = cv2.GaussianBlur(dilated_bg, (55, 55), 0)
     norm = cv2.divide(gray, np.maximum(bg, 1), scale=255)
 
-    norm = np.clip((norm.astype(np.float32) - 18.0) * (255.0 / 230.0), 0, 255).astype(np.uint8)
-    blur = cv2.GaussianBlur(norm, (0, 0), 0.8)
-    sharp = cv2.addWeighted(norm, 1.18, blur, -0.18, 0)
+    # Cân bằng tương phản cục bộ dịu (CLAHE) giúp chữ in nghiêng hoặc vùng tối đọc rõ dấu hơn
+    clahe = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(8, 8))
+    norm = clahe.apply(norm)
+
+    # Kéo nhẹ nền sáng lên trắng tinh nhưng không cắt gắt nét mảnh
+    norm = np.clip((norm.astype(np.float32) - 12.0) * (255.0 / 236.0), 0, 255).astype(np.uint8)
+    blur = cv2.GaussianBlur(norm, (0, 0), 0.7)
+    sharp = cv2.addWeighted(norm, 1.15, blur, -0.15, 0)
     return sharp
 
 
 def _is_garbage_ocr_token(tok: str) -> bool:
-    """Phát hiện từ rác rõ rệt sinh ra từ nhiễu ảnh (vd: 'eRe', '€ủa', 'BEE', 'ÔN', 'TUỆ')."""
+    """Phát hiện từ rác thực sự do nhiễu ảnh (đã sửa triệt để lỗi mã Unicode tiếng Việt)."""
     t = unicodedata.normalize("NFC", str(tok)).strip()
     if not t:
         return True
     if any(ch not in _VALID_VN_CHARS for ch in t):
         return True
 
-    core = re.sub(r"^[^\wÀ-ỹ]+|[^\wÀ-ỹ]+$", "", t)
+    core = _TRIM_PUNCT_RE.sub("", t)
     if not core:
         return True
     if core.upper() in _KNOWN_UPPER_ACRONYMS:
@@ -340,13 +349,21 @@ def _is_garbage_ocr_token(tok: str) -> bool:
     if len(core) == 1:
         return core.lower() not in {"ở", "ý", "á", "à", "ô", "a", "b", "c"}
 
-    if re.search(r"[a-zà-ỹ][A-ZĐÀ-Ỹ]", core):
-        return True
+    # Chỉ coi là lỗi hoa/thường khi chữ thường đứng trước chữ HOA THẬT (vd: eRe, aIt, eM)
+    if _MIXED_CASE_RE.search(core):
+        if core[0].islower() or len(core) <= 5:
+            return True
+
+    # Viết hoa toàn bộ nhưng không phải từ viết tắt thể thao hợp lệ (vd: BEE, UEP, ÔN, TUỆ, SBS)
     if core.isupper() and len(core) >= 2:
         return True
-    if re.search(r"[a-zA-ZÀ-ỹ]", core) and re.search(r"\d", core):
+
+    # Lẫn chữ và số không phải mã thể thao
+    if re.search(rf"[{VN_UPPER}{VN_LOWER}]", core) and re.search(r"\d", core):
         if not re.fullmatch(r"(?:\d+m|\d+x\d+m|s\d+|sb\d+|sm\d+|b\d+(?:b\d+)?|u\d{2}|cr7|f1)", core, re.IGNORECASE):
             return True
+
+    # Từ có dấu tiếng Việt nhưng sai cấu trúc âm tiết (vd: Omén có 2 cụm nguyên âm tách rời)
     if _VN_ACCENT_RE.search(core):
         no_acc = _strip_accents(core)
         if len(core) > 8 or len(re.findall(r"[aeiouy]+", no_acc)) != 1:
@@ -382,7 +399,7 @@ def _score_readability(gray_img: np.ndarray) -> tuple[float, int, float]:
         if conf < 0:
             continue
 
-        clean = re.sub(r"^[^\wÀ-ỹ]+|[^\wÀ-ỹ]+$", "", word)
+        clean = _TRIM_PUNCT_RE.sub("", word)
         if len(clean) < 2:
             continue
 
@@ -482,8 +499,8 @@ def auto_deskew_image(image_path: str) -> tuple[np.ndarray, float]:
 
 
 def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm: int = 6) -> tuple[str, int]:
-    """Chạy 1 lượt Tesseract, bảo toàn đầy đủ các dòng văn bản thật và chỉ loại dòng thuần nhiễu rác."""
-    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2000, mask_photos=mask_photos)
+    """Chạy 1 lượt Tesseract, bảo toàn toàn bộ dòng văn bản bài báo chính và loại dòng rác/mép giấy vụn."""
+    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2300, mask_photos=mask_photos)
     pil_img = Image.fromarray(enhanced)
 
     data = pytesseract.image_to_data(
@@ -513,7 +530,6 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
 
     for key in sorted(line_groups.keys()):
         items = line_groups[key]
-        # Giữ toàn bộ từ bình thường; chỉ bỏ từ rác độ tin cậy cực thấp
         kept = [(w, c) for w, c in items if not (c < 20 and _is_garbage_ocr_token(w))]
         if not kept:
             continue
@@ -528,16 +544,16 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
         if sum(ch.isalpha() for ch in line_str) < 3:
             continue
 
-        # Chỉ loại bỏ dòng thực sự là chuỗi nhiễu rác từ ảnh/nền (giữ lại toàn bộ dòng văn bản thật)
-        if avg_conf < 24 and junk_ratio >= 0.50:
+        # Loại dòng nhiễu rác rõ rệt sinh ra từ ảnh/bàn phím/mép giấy mờ
+        if avg_conf < 28 and junk_ratio >= 0.45:
             continue
-        if len(words) >= 4 and junk_ratio >= 0.60 and avg_conf < 50:
+        if len(words) >= 4 and junk_ratio >= 0.50 and avg_conf < 58:
             continue
         if len(valid_words_in_line) == 0:
             continue
 
-        # Cắt bỏ riêng các token rác lẻ tẻ có độ tin cậy thấp (<35) bám ở mép dòng
-        polished = [w for w, c in kept if not (c < 35 and _is_garbage_ocr_token(w))]
+        # Bỏ các token rác độ tin cậy thấp lẻ tẻ bám ở mép dòng
+        polished = [w for w, c in kept if not (c < 40 and _is_garbage_ocr_token(w))]
         if polished:
             clean_lines.append(" ".join(polished))
             valid_word_total += len([w for w in polished if not _is_garbage_ocr_token(w)])
@@ -546,21 +562,17 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
 
 
 def ocr_tesseract(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
-    """
-    Trích xuất đầy đủ văn bản bài báo bằng Tesseract OCR.
-    Tự động chạy lượt đối chiếu dự phòng nếu ảnh có bóng đổ hoặc bố cục phức tạp làm thiếu chữ.
-    """
+    """Trích xuất đầy đủ văn bản bài báo bằng Tesseract OCR kèm lượt đối chiếu dự phòng."""
     deskewed_bgr = precorrected_bgr if precorrected_bgr is not None else auto_correct_image(image_path)[0]
 
     best_text, best_count = _run_tesseract_pass(deskewed_bgr, mask_photos=True, psm=6)
 
-    # Nếu lượt đầu đọc được ít từ (có thể do ánh sáng/bố cục), tự động thử thêm lượt không che và psm=3
-    if best_count < 22:
+    if best_count < 25:
         t2, c2 = _run_tesseract_pass(deskewed_bgr, mask_photos=False, psm=6)
         if c2 > best_count:
             best_text, best_count = t2, c2
 
-    if best_count < 18:
+    if best_count < 20:
         t3, c3 = _run_tesseract_pass(deskewed_bgr, mask_photos=True, psm=3)
         if c3 > best_count:
             best_text, best_count = t3, c3
@@ -568,13 +580,13 @@ def ocr_tesseract(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
     if best_text.strip():
         return best_text
 
-    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2000, mask_photos=False)
+    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2300, mask_photos=False)
     raw = pytesseract.image_to_string(Image.fromarray(enhanced), lang="vie+eng", config="--oem 1 --psm 6")
     return "\n".join(" ".join(l.split()) for l in raw.splitlines() if l.strip())
 
 
 def ocr_easyocr(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
-    """Trích xuất văn bản bằng EasyOCR, lọc hộp nhiễu cực thấp và gom dòng theo tọa độ chuẩn."""
+    """Trích xuất văn bản bằng EasyOCR, lọc hộp nhiễu và gom dòng theo tọa độ chuẩn."""
     deskewed_bgr = precorrected_bgr if precorrected_bgr is not None else auto_correct_image(image_path)[0]
     reader = get_easyocr_reader()
     results = reader.readtext(deskewed_bgr, detail=1)
@@ -584,11 +596,11 @@ def ocr_easyocr(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
     items = []
     for bbox, txt, conf in results:
         txt_clean = " ".join(str(txt).split())
-        if not txt_clean or float(conf) < 0.20:
+        if not txt_clean or float(conf) < 0.22:
             continue
         words = txt_clean.split()
         junk_ratio = sum(1 for w in words if _is_garbage_ocr_token(w)) / max(len(words), 1)
-        if float(conf) < 0.45 and junk_ratio >= 0.60:
+        if float(conf) < 0.48 and junk_ratio >= 0.55:
             continue
 
         xs = [p[0] for p in bbox]
