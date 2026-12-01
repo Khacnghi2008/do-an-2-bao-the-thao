@@ -4,6 +4,7 @@ import urllib.request
 import unicodedata
 import yake
 
+# Từ dừng chung dành cho bộ lọc cụm từ tự do (YAKE!/KeyBERT) — KHÔNG dùng để chặn tên cầu thủ/VĐV
 BOUNDARY_STOPWORDS = {
     "và", "của", "là", "có", "trong", "cho", "với", "được", "các", "những",
     "một", "hai", "ba", "bốn", "người", "này", "đó", "ấy", "kia",
@@ -48,21 +49,55 @@ SPORTS_DOMAIN_ANCHORS = {
     "nam", "ngay"
 }
 
-PLACE_AND_ORG_NORMS = {
-    "viet nam", "campuchia", "kazakhstan", "han quoc", "trung quoc", "nhat ban",
-    "thai lan", "indonesia", "bo dao nha", "tay ban nha", "florida", "dong nam a",
-    "chau a", "my", "lien doan", "hoi dong", "ban nghiep du", "luat ky luat",
-    "dai hoi", "dan tri", "cambodia press", "bong da", "bong chuyen", "boi loi",
-    "co vua", "co chop", "viet", "kim anh", "h long", "thu sau", "chu nhat", "thu hai"
+# Các họ phổ biến của cầu thủ/VĐV Việt Nam (không dấu) để ưu tiên nhận diện chính xác tuyệt đối
+VN_SURNAMES_NORM = {
+    "nguyen", "tran", "le", "pham", "hoang", "huynh", "phan", "vu", "vo",
+    "dang", "bui", "do", "ho", "ngo", "duong", "ly", "trinh", "dao", "dinh",
+    "lam", "mai", "to", "truong", "doan", "cao", "chu", "ta", "bach", "luong",
+    "quach", "thai", "kieu", "nghiem", "ha", "mac", "chau", "luu", "tang",
+    "vuong", "phung", "danh", "trieu", "ton", "tieu", "la", "khong", "thach",
+    "son", "kim", "au", "giang", "nghiem", "mac", "ung", "tu", "vien", "dam",
 }
 
-NON_PERSON_START_WORDS = BOUNDARY_STOPWORDS | {
-    "nam", "nữ", "đại", "liên", "đội", "tuyển", "vòng", "tranh", "phục",
-    "hạng", "châu", "đông", "tây", "bắc", "chủ", "thứ", "hội", "luật",
-    "ban", "cúp", "môn", "kết", "hành", "đối", "trước", "sau", "tuy", "dù",
-    "ngày", "tháng", "năm", "set", "tỷ", "tỉ", "chiến", "thất", "thắng", "thua",
-    "viện", "phường", "quận", "tỉnh", "thành", "sân", "khán", "bảng", "đường",
-    "tay", "cơ", "kình", "kỳ", "cầu", "siêu", "lúc", "nên", "lấy"
+# Quốc gia, địa danh, cơ quan báo chí, hãng ảnh (không bao giờ là tên cầu thủ/VĐV)
+NON_ATHLETE_PROPER_NORMS = {
+    "viet nam", "campuchia", "cambodia", "cambodia press", "press", "getty",
+    "getty images", "reuters", "afp", "ttxvn", "kazakhstan", "han quoc",
+    "trung quoc", "nhat ban", "thai lan", "indonesia", "malaysia", "singapore",
+    "philippines", "myanmar", "lao", "brunei", "bo dao nha", "tay ban nha",
+    "phap", "duc", "ha lan", "brazil", "argentina", "florida", "paris",
+    "london", "tokyo", "seoul", "bangkok", "phnom penh", "ha noi", "tp hcm",
+    "dong nam a", "chau a", "chau au", "the gioi", "my", "lien doan",
+    "hoi dong", "ban nghiep du", "luat ky luat", "dai hoi", "dan tri",
+    "vnexpress", "tuoi tre", "thanh nien", "vietnamnet", "lao dong",
+    "tien phong", "bong da", "bong chuyen", "boi loi", "co vua", "co chop",
+    "viet", "kim anh", "h long", "thu hai", "thu ba", "thu tu", "thu nam",
+    "thu sau", "thu bay", "chu nhat", "btc", "ban to chuc", "usd", "euro"
+}
+
+# Từ mở đầu câu/tổ chức không bao giờ là họ của VĐV (KHÔNG chứa họ thật như Cao, Đoàn, Danh, Hồ, Lý, Đào, Mai, Lâm)
+STRICT_NON_NAME_START = {
+    "trong", "tren", "duoi", "tai", "theo", "voi", "cung", "nhung", "tuy",
+    "du", "neu", "khi", "luc", "sau", "truoc", "tu", "den", "day", "do",
+    "nay", "nhung", "cac", "mot", "hai", "ba", "bon", "nam", "nhieu", "moi",
+    "ca", "ket", "khoi", "doi", "hanh", "vong", "tran", "giai", "mon", "cup",
+    "tuyen", "lien", "hoi", "ban", "luat", "chu", "thu", "ngay", "thang",
+    "o", "la", "co", "da", "dang", "se", "bi", "duoc", "khong", "chi", "rat",
+    "qua", "kha", "hoi", "vua", "cung", "van", "con", "tung", "tham", "sang",
+    "toi", "nho", "vi", "boi", "de", "phuc", "gianh", "hang", "tranh", "vo",
+    "chung", "quoc", "chau", "dong", "tay", "bac", "nu", "anh", "nguon",
+    "tac", "link", "dan", "bao", "set", "ty", "ti", "chien", "that", "thang",
+    "thua", "khu", "doan", "kinh", "tay", "ky", "cau", "sieu", "va", "cua"
+}
+
+# Chỉ cấm từ thuần hư từ đứng cuối tên người (TUYỆT ĐỐI KHÔNG cấm tên người Việt như Như, Đạt, Trung, Mạnh, Trọng, Công, Thành, Bình, Anh...)
+HARD_NON_NAME_TAIL = {
+    "va", "cua", "la", "co", "trong", "cho", "voi", "duoc", "cac", "nhung",
+    "da", "dang", "se", "tai", "khi", "tu", "den", "ve", "sau", "truoc",
+    "nhung", "vi", "nen", "boi", "de", "khong", "bi", "nay", "do", "thi",
+    "ma", "hay", "hoac", "tiep", "tuc", "rat", "van", "con", "qua", "toi",
+    "sang", "nho", "du", "tuy", "nhien", "sao", "neu", "o", "cung", "chi",
+    "lam", "hon", "nhat", "nhieu", "it", "ca", "deu", "roi", "press", "images"
 }
 
 VALID_VN_ALPHABET = set(
@@ -76,7 +111,6 @@ VN_ACCENTED_RE = re.compile(
     r"ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ]"
 )
 
-# Quy tắc Title Case nghiêm ngặt cho từng từ trong tên cầu thủ/VĐV/HLV (chặn toàn bộ từ viết hoa rác như ÔN, TUỆ, BUN, RE)
 TITLE_CASE_NAME_WORD_RE = re.compile(
     r"^[A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ]"
     r"[a-zàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]+$"
@@ -198,7 +232,6 @@ def _is_corrupted_token(word: str) -> bool:
 
 
 def _segment_junk_ratio(segment: str) -> float:
-    """Đo tỷ lệ từ nhiễu rác trong một câu/dòng (chặn triệt để đoạn chữ vỡ sinh ra từ ảnh chụp hoặc mép giấy)."""
     tokens = segment.split()
     if not tokens:
         return 1.0
@@ -210,10 +243,13 @@ def _segment_junk_ratio(segment: str) -> float:
             continue
         if ALLOWED_SPORTS_CODES.match(core) or re.fullmatch(r"\d+(?:[.,:/-]\d+)*", core):
             continue
-        if len(core) == 1 and core.lower() not in {"ở", "ý", "á", "à"}:
+        if len(core) == 1 and core.lower() not in {"ở", "ý", "á", "à", "a", "b"}:
             junk += 1
             continue
-        if core.isupper() and len(core) >= 2 and core.upper() not in {"ASEAN", "SEA", "AVC", "HCV", "HCB", "HCĐ", "HLV", "BTC", "USD", "FPF", "RDFPF", "VĐV", "VN", "UEFA", "FIFA"}:
+        if core.isupper() and len(core) >= 2 and core.upper() not in {
+            "ASEAN", "SEA", "AVC", "HCV", "HCB", "HCĐ", "HLV", "BTC", "USD",
+            "FPF", "RDFPF", "VĐV", "VN", "UEFA", "FIFA", "NBA", "ATP", "WTA"
+        }:
             junk += 1
             continue
         if _is_corrupted_token(core):
@@ -223,6 +259,9 @@ def _segment_junk_ratio(segment: str) -> float:
 
 def _clean_ocr_noise_chars(text: str) -> str:
     text = _nfc(text)
+    # Xóa chú thích nguồn ảnh dù có hay không có dấu hai chấm (vd: (Ảnh: Cambodia Press), (Anh Cambodia Press), (Ảnh: BTC))
+    text = re.sub(r"\(\s*(?:Ảnh|Anh)\b[^)]{0,45}\)", " ", text, flags=re.IGNORECASE)
+    # Xóa tên tác giả bị dính giữa dòng
     text = re.sub(
         r"\bTác\s+giả\s*:?\s*(?:[A-ZĐÀ-Ỹ][\wÀ-ỹ.]*(?:\s+|$)){1,4}",
         " ",
@@ -237,7 +276,7 @@ def _clean_ocr_noise_chars(text: str) -> str:
 
 
 def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
-    """Phân tách cấu trúc văn bản OCR, lọc bỏ dòng nhiễu/rác từ ảnh minh họa và giữ lại nội dung sạch."""
+    """Phân tách cấu trúc văn bản OCR, bảo toàn đầy đủ nội dung báo thật và chỉ tách lọc dòng rác."""
     raw_text = _nfc(raw_text)
     lines = [" ".join(l.split()) for l in raw_text.splitlines() if l.strip()]
 
@@ -302,7 +341,7 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
                 flags=re.IGNORECASE,
             ).strip()
             extracted_h = _clean_ocr_noise_chars(extracted_h)
-            if len(extracted_h) >= 15 and extracted_h[0].isupper() and _segment_junk_ratio(extracted_h) < 0.25:
+            if len(extracted_h) >= 15 and extracted_h[0].isupper() and _segment_junk_ratio(extracted_h) < 0.30:
                 title_candidates.append(extracted_h)
             continue
 
@@ -321,13 +360,12 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
             noise_lines.append(line)
             continue
 
-        # Tự động loại bỏ dòng rác sinh ra từ nhiễu ảnh/khung ảnh tối
-        if len(line.split()) >= 3 and _segment_junk_ratio(line) >= 0.42:
+        # Chỉ bỏ dòng thực sự toàn nhiễu rác (>60% từ lỗi), bảo toàn tuyệt đối các dòng bài báo thật
+        if len(line.split()) >= 4 and _segment_junk_ratio(line) >= 0.62:
             noise_lines.append(line)
             continue
 
-        cleaned_line = re.sub(r"\(\s*Ảnh\s*:[^)]*\)", "", line, flags=re.IGNORECASE)
-        cleaned_line = re.sub(r"^\(\s*Dân\s*trí\s*\)\s*[-–]?\s*", "", cleaned_line, flags=re.IGNORECASE)
+        cleaned_line = re.sub(r"^\(\s*(?:Dân|Dan)\s*(?:trí|tri)\s*\)\s*[-–]?\s*", "", line, flags=re.IGNORECASE)
         cleaned_line = re.sub(r"\b\d{1,2}:\d{2}\s*(?:AM|PM)?\b", " ", cleaned_line, flags=re.IGNORECASE)
         cleaned_line = _clean_ocr_noise_chars(cleaned_line)
 
@@ -340,7 +378,7 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
             and cleaned_line[0].isupper()
             and not cleaned_line.endswith((".", ",", ";", ":"))
             and cleaned_line.count(",") <= 1
-            and _segment_junk_ratio(cleaned_line) < 0.20
+            and _segment_junk_ratio(cleaned_line) < 0.25
         ):
             title_candidates.append(cleaned_line)
 
@@ -360,18 +398,20 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
     elif title_candidates:
         detected_title = max(title_candidates, key=len)
 
-    # Giữ cấu trúc câu/đoạn để chấm điểm độ sạch từng câu
-    clean_body = "\n".join(body_lines)
-    clean_body = re.sub(r"\b\d{5,}\b", " ", clean_body)
-    clean_body = re.sub(
-        r"\b(?!(?:100m|200m|50m|4x50m|s4|s6|sb3|sb5|sm6|b1|b2b3|u23|u19|f1|cr7)\b)(?:[a-zA-ZÀ-ỹ]+\d+[a-zA-ZÀ-ỹ0-9]*|\d+[a-zA-ZÀ-ỹ]+)\b",
-        " ",
-        clean_body,
-        flags=re.IGNORECASE,
-    )
-    clean_lines_final = [_clean_ocr_noise_chars(ln) for ln in clean_body.splitlines()]
-    clean_lines_final = [ln for ln in clean_lines_final if ln and (len(ln.split()) < 3 or _segment_junk_ratio(ln) < 0.42)]
-    clean_body_str = " ".join(clean_lines_final)
+    clean_body_lines = []
+    for ln in body_lines:
+        ln = re.sub(r"\b\d{5,}\b", " ", ln)
+        ln = re.sub(
+            r"\b(?!(?:100m|200m|50m|4x50m|s4|s6|sb3|sb5|sm6|b1|b2b3|u23|u19|f1|cr7)\b)(?:[a-zA-ZÀ-ỹ]+\d+[a-zA-ZÀ-ỹ0-9]*|\d+[a-zA-ZÀ-ỹ]+)\b",
+            " ",
+            ln,
+            flags=re.IGNORECASE,
+        )
+        ln = _clean_ocr_noise_chars(ln)
+        if ln:
+            clean_body_lines.append(ln)
+
+    clean_body_str = "\n".join(clean_body_lines)
 
     return {
         "detected_title": detected_title,
@@ -385,7 +425,7 @@ def parse_article_structure(raw_text: str, fetch_url: bool = True) -> dict:
 
 
 def _is_valid_person_word(word: str) -> bool:
-    """Kiểm tra một từ có hợp lệ để đứng trong tên người (Title Case, có nguyên âm, không lỗi âm tiết)."""
+    """Kiểm tra từ hợp lệ trong tên cầu thủ/VĐV (Title Case, có nguyên âm, không lỗi ký tự)."""
     w = _nfc(word).strip()
     if len(w) < 2 or len(w) > 14:
         return False
@@ -399,119 +439,130 @@ def _is_valid_person_word(word: str) -> bool:
     return True
 
 
-def _split_clean_sentences(text: str) -> list[str]:
+def _split_sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?])\s+|\n+", _nfc(text))
-    return [p.strip() for p in parts if len(p.strip()) >= 8]
+    return [p.strip() for p in parts if len(p.strip()) >= 6]
 
 
 def _extract_athletes_and_coaches(text: str, title_text: str = "") -> list[str]:
     """
-    Nhóm 1: Trích xuất và XẾP HẠNG tên cầu thủ/VĐV chính -> đối thủ chính -> HLV.
-    Chấm điểm theo tần suất xuất hiện (kể cả tên gọi tắt), độ sạch câu văn, chức danh và ngữ cảnh đối đầu.
+    Nhóm 1: Trích xuất và XẾP HẠNG toàn bộ tên cầu thủ/VĐV chính -> đối thủ chính -> HLV.
+    Không chặn nhầm tên người Việt (Như, Đạt, Trung, Mạnh, Trọng, Công, Thành, Cao, Đoàn...),
+    nhận diện chuẩn kể cả khi OCR bị rớt dấu.
     """
     text = _nfc(text)
-    sentences = _split_clean_sentences(text)
+    sentences = _split_sentences(text)
     if not sentences:
         return []
 
     cap_word = r"[A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ][a-zàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]+"
 
+    # Bắt chức danh kể cả khi OCR mất dấu nhẹ (vd: 'nam kinh ngu Danh Hoa', 'nu kinh ngu Trinh Thi Bich Nhu')
     role_pat = re.compile(
-        r"\b(?P<role>HLV|[Hh]uấn\s+luyện\s+viên|"
-        r"(?:[Nn]ữ|[Nn]am)?\s*[Kk][iì]nh\s+ng[uưw]|"
-        r"(?:[Nn]ữ|[Nn]am)?\s*[Vv][aậ]n\s+[dđ][oộ]ng\s+vi[eê]n|"
+        r"\b(?P<role>HLV|[Hh]u[aấ]n\s+luy[eệ]n\s+vi[eê]n|"
+        r"(?:[Nn][uữ]|[Nn]am)?\s*[Kk][iì]nh\s+ng[uưw]|"
+        r"(?:[Nn][uữ]|[Nn]am)?\s*[Vv][aậ]n\s+[dđ][oộ]ng\s+vi[eê]n|"
         r"VĐV|[Tt]ay\s+c[oơ]|[Cc][oơ]\s+th[uủ]|[Kk][yỳ]\s+th[uủ]|[Cc][aầ]u\s+th[uủ]|[Ss]i[eê]u\s+sao)"
-        r"(?:\s+(?:số\s+một\s+Việt\s+Nam|Việt\s+Nam|trẻ\s+\d+\s+tuổi(?:\s+người\s+" + cap_word + r")?\s+là))?"
+        r"(?:\s+(?:s[oố]\s+m[oộ]t\s+Vi[eệ]t\s+Nam|Vi[eệ]t\s+Nam|tr[eẻ]\s+\d+\s+tu[oổ]i(?:\s+ng[uư][oờ]i\s+" + cap_word + r")?\s+l[aà]))?"
         r"\s+(?P<name>" + cap_word + r"(?:\s+" + cap_word + r"){1,3})\b"
     )
 
     opponent_pat = re.compile(
-        r"(?:đối\s+thủ[^.,;]{0,40}\blà|đánh\s+bại|thắng[^.,;]{0,20}\btrước|thất\s+bại[^.,;]{0,20}\btrước|"
-        r"thua[^.,;]{0,20}\btrước|gặp[^.,;]{0,25}|dù|so\s+sánh[^.,;]{0,30}trường\s+hợp)\s+"
+        r"(?:đ[oố]i\s+th[uủ][^.,;]{0,40}\bl[aà]|đ[aá]nh\s+b[aạ]i|th[aắ]ng[^.,;]{0,20}\btr[uư][oớ]c|"
+        r"th[aấ]t\s+b[aạ]i[^.,;]{0,20}\btr[uư][oớ]c|thua[^.,;]{0,20}\btr[uư][oớ]c|g[aặ]p[^.,;]{0,25}|"
+        r"\bd[uù]\b|đ[oồ]ng\s+đ[oộ]i\s+l[aà]|c[uù]ng\s+v[oớ]i)\s+"
         r"(?P<name>" + cap_word + r"(?:\s+" + cap_word + r"){1,3})\b",
         flags=re.IGNORECASE,
     )
 
-    # Lưu điểm và số lần xuất hiện theo chuẩn không dấu
     stats = {}
 
-    def _register(cand: str, sent: str, sent_junk: float, bonus: float = 0.0, is_opponent: bool = False):
+    def _register(cand: str, sent: str, sent_junk: float, bonus: float = 0.0):
         c = cand.strip(" ,.;:()-")
         words = c.split()
         if not words or len(c) < 5:
             return
 
-        # Xử lý riêng tiền tố HLV
-        check_words = words[1:] if words[0].upper() == "HLV" else words
+        is_hlv = words[0].upper() == "HLV"
+        check_words = words[1:] if is_hlv else words
         if not check_words:
             return
         if not all(_is_valid_person_word(w) for w in check_words):
             return
-        if check_words[0].lower() in NON_PERSON_START_WORDS or check_words[-1].lower() in BOUNDARY_STOPWORDS:
+
+        first_norm = _remove_accents(check_words[0]).lower()
+        last_norm = _remove_accents(check_words[-1]).lower()
+
+        # Cho phép họ thật như 'Đoàn' nếu theo sau là tên riêng 2-3 từ (vd: Đoàn Văn Hậu), chỉ chặn khi không có họ hoặc là hư từ
+        if first_norm in STRICT_NON_NAME_START and first_norm not in VN_SURNAMES_NORM:
+            return
+        if last_norm in HARD_NON_NAME_TAIL:
             return
         if TOURNAMENT_PAT.search(c):
             return
 
         norm = _remove_accents(c).lower()
-        if norm in PLACE_AND_ORG_NORMS or any(p == norm for p in PLACE_AND_ORG_NORMS):
+        if norm in NON_ATHLETE_PROPER_NORMS:
             return
-        # Loại cụm dính kèm tên quốc gia/địa danh (vd: 'Việt Nam Dương')
-        if any(f" {p} " in f" {norm} " for p in PLACE_AND_ORG_NORMS if len(p.split()) >= 2):
+        # Loại cụm chứa tên địa danh/hãng ảnh (vd: 'Cambodia Press', 'Việt Nam Dương')
+        if any(f" {p} " in f" {norm} " for p in NON_ATHLETE_PROPER_NORMS if len(p.split()) >= 2):
+            return
+        if any(w in {"cambodia", "press", "getty", "reuters", "afp", "dantri", "vnexpress"} for w in norm.split()):
             return
 
-        # Phạt mạnh nếu câu chứa tên bị nhiễu nặng hoặc bị cắt cụt từ mép giấy phụ (bắt đầu bằng chữ thường)
-        is_clean_sent = (sent_junk < 0.16 and len(sent) >= 28 and sent[0].isupper())
-        sent_score = 10.0 if is_clean_sent else (-8.0 if sent_junk >= 0.25 or not sent[0].isupper() else 2.0)
+        # Thưởng điểm nếu mở đầu bằng họ người Việt (vd: Trịnh Thị Bích Như, Dương Quốc Hoàng, Danh Hòa, Lê Tiến Đạt)
+        vn_surname_bonus = 9.0 if (len(check_words) >= 2 and first_norm in VN_SURNAMES_NORM) else 0.0
+        len_bonus = 4.0 if len(check_words) >= 3 else (2.0 if len(check_words) == 2 else 0.0)
+
+        is_clean_sent = (sent_junk < 0.30 and len(sent) >= 22)
+        sent_score = 8.0 if is_clean_sent else (-6.0 if sent_junk >= 0.45 else 2.0)
 
         rec = stats.get(norm)
         if rec is None:
             stats[norm] = {
                 "display": c,
                 "mentions": 1,
-                "score": 12.0 + sent_score + bonus + (3.0 if len(check_words) >= 2 else 0.0),
+                "score": 10.0 + sent_score + bonus + vn_surname_bonus + len_bonus,
                 "clean_hits": 1 if is_clean_sent else 0,
-                "is_opponent": is_opponent,
             }
         else:
             rec["mentions"] += 1
-            rec["score"] += 12.0 + bonus + (4.0 if is_clean_sent else 0.0)
+            rec["score"] += 11.0 + bonus + (4.0 if is_clean_sent else 0.0)
             if is_clean_sent:
                 rec["clean_hits"] += 1
-            if is_opponent:
-                rec["is_opponent"] = True
-            # Ưu tiên giữ bản hiển thị có dấu đầy đủ hơn
             if len(VN_ACCENTED_RE.findall(c)) > len(VN_ACCENTED_RE.findall(rec["display"])):
                 rec["display"] = c
 
     for sent in sentences:
         sent_junk = _segment_junk_ratio(sent)
-        if sent_junk >= 0.35:
+        if sent_junk >= 0.55:
             continue
 
-        # 1. Tên đi kèm chức danh thể thao
+        # 1. Bắt tên đi kèm chức danh thể thao
         for m in role_pat.finditer(sent):
-            role_txt = m.group("role").strip().lower()
+            role_txt = _remove_accents(m.group("role")).strip().lower()
             name_txt = m.group("name").strip()
-            if "hlv" in role_txt or "huấn luyện viên" in role_txt:
-                _register(f"HLV {name_txt}", sent, sent_junk, bonus=10.0)
+            if "hlv" in role_txt or "huan luyen vien" in role_txt:
+                _register(f"HLV {name_txt}", sent, sent_junk, bonus=12.0)
             else:
-                _register(name_txt, sent, sent_junk, bonus=10.0)
+                _register(name_txt, sent, sent_junk, bonus=12.0)
 
-        # 2. Tên đối thủ trong ngữ cảnh thi đấu đối kháng
+        # 2. Bắt tên đối thủ / đồng đội trong ngữ cảnh thi đấu
         for m in opponent_pat.finditer(sent):
-            _register(m.group("name").strip(), sent, sent_junk, bonus=12.0, is_opponent=True)
+            _register(m.group("name").strip(), sent, sent_junk, bonus=10.0)
 
-        # 3. Tên riêng 2-4 từ đúng chuẩn Title Case
+        # 3. Bắt tất cả tên riêng 2-4 từ đúng chuẩn Title Case (bắt trọn cả khi không có chức danh kèm theo)
         for m in re.finditer(rf"\b{cap_word}(?:\s+{cap_word}){{1,3}}\b", sent):
             _register(m.group(0).strip(), sent, sent_junk, bonus=0.0)
 
-        # 4. Tên riêng nổi tiếng 1 từ đứng giữa câu (vd: Ronaldo, Messi)
+        # 4. Bắt tên riêng quốc tế nổi tiếng 1 từ đứng giữa câu (vd: Ronaldo, Messi)
         for m in re.finditer(rf"(?<=[a-zà-ỹ,\(]\s)({cap_word})\b", sent):
             w = m.group(1).strip()
-            if len(w) >= 6 and w.lower() not in NON_PERSON_START_WORDS:
+            w_norm = _remove_accents(w).lower()
+            if len(w) >= 6 and w_norm not in STRICT_NON_NAME_START and w_norm not in NON_ATHLETE_PROPER_NORMS:
                 _register(w, sent, sent_junk, bonus=-2.0)
 
-    # Gộp tên gọi tắt vào tên đầy đủ (vd: 'Quốc Hoàng' -> 'Dương Quốc Hoàng', 'Bích Như' -> 'Trịnh Thị Bích Như')
+    # Gộp tên gọi tắt vào tên đầy đủ (vd: 'Bích Như' -> 'Trịnh Thị Bích Như', 'Quốc Hoàng' -> 'Dương Quốc Hoàng')
     norms_sorted_len = sorted(stats.keys(), key=lambda x: len(x.split()), reverse=True)
     merged_away = set()
     for short_n in list(stats.keys()):
@@ -532,17 +583,15 @@ def _extract_athletes_and_coaches(text: str, title_text: str = "") -> list[str]:
                 merged_away.add(short_n)
                 break
 
-    # Cộng điểm mạnh cho tên xuất hiện ngay trên tiêu đề bài báo
     title_norm = _remove_accents(title_text).lower() if title_text else ""
     active = []
     for norm, rec in stats.items():
         if norm in merged_away:
             continue
         if title_norm and norm in title_norm:
-            rec["score"] += 18.0
+            rec["score"] += 16.0
         active.append((norm, rec))
 
-    # Nếu đã có ứng viên từ câu sạch rõ ràng, loại bỏ ứng viên chỉ xuất hiện 1 lần trong đoạn mép giấy lỗi/cụt
     has_clean_leaders = any(rec["clean_hits"] >= 1 for _, rec in active)
     if has_clean_leaders:
         active = [(n, r) for n, r in active if r["clean_hits"] >= 1 or r["mentions"] >= 2]
@@ -620,12 +669,11 @@ def _extract_win_loss_results(text: str) -> list[str]:
 
 
 def _extract_scores(text: str) -> list[str]:
-    """Nhóm 5: Tỉ số trận đấu (ưu tiên tỉ số chung cuộc/kết quả cuối trước tỉ số tạm thời)."""
+    """Nhóm 5: Tỉ số trận đấu (ưu tiên tỉ số chung cuộc trước tỉ số tạm thời) và thành tích thời gian."""
     text = _nfc(text)
     scored = []
     seen = set()
 
-    # Ưu tiên cao: tỉ số chung cuộc / kết thúc / thắng / thua
     final_pat = re.finditer(
         r"\b(?:t[ỷỉ]\s+số\s+chung\s+cuộc|kết\s+thúc\s+với\s+t[ỷỉ]\s+số|chiến\s+thắng|thắng(?:\s+kịch\s+tính)?|thất\s+bại|thua|với\s+t[ỷỉ]\s+số)\s+(\d{1,2}\s*[-–]\s*\d{1,2})\b",
         text,
@@ -637,7 +685,6 @@ def _extract_scores(text: str) -> list[str]:
             seen.add(sc)
             scored.append((3, f"tỉ số {sc}"))
 
-    # Ưu tiên phụ: tỉ số tạm thời trong trận (dẫn, rút ngắn, cân bằng)
     mid_pat = re.finditer(
         r"\b(?:t[ỷỉ]\s+số|dẫn|cân\s+bằng\s+t[ỷỉ]\s+số|rút\s+ngắn\s+t[ỷỉ]\s+số\s+còn)\s+(\d{1,2}\s*[-–]\s*\d{1,2})\b",
         text,
@@ -649,7 +696,6 @@ def _extract_scores(text: str) -> list[str]:
             seen.add(sc)
             scored.append((1, f"tỉ số {sc}"))
 
-    # Thành tích thời gian bơi lội / điền kinh
     for m in re.finditer(r"\b\d{1,2}\s+phút\s+\d{1,2}\s+giây(?:\s+\d{1,2})?\b", text, flags=re.IGNORECASE):
         val = " ".join(m.group(0).split())
         if val not in seen:
@@ -691,26 +737,22 @@ def _extract_proper_nouns(text: str) -> list[str]:
     multi = re.findall(rf"\b{cap_word}(?:\s+{cap_word}){{1,3}}(?:\s+20\d{{2}})?\b", text)
     single = re.findall(rf"(?<=[a-zà-ỹ,\(]\s)(?:{cap_word}|CR7|U23|U19)\b", text)
 
-    ignore = {
-        "Dân Trí", "Tác Giả", "Link Nội", "Chủ Nhật", "Thứ Hai", "Thứ Ba",
-        "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Tuy Nhiên", "Trong",
-        "Với", "Hành Trình", "Tại", "Sau", "Trước", "Theo", "Đây", "Anh", "Cô", "Ông",
-        "Cambodia Press", "BTC", "USD", "Đại Hội", "Kim Anh"
-    }
     res = []
     seen = set()
     for m in multi + single:
         m_clean = m.strip(" ,.;:()-")
         words = m_clean.split()
-        if not words or m_clean in ignore or len(m_clean) < 3 or m_clean.isdigit():
+        norm = _remove_accents(m_clean).lower()
+        if not words or norm in NON_ATHLETE_PROPER_NORMS or len(m_clean) < 3 or m_clean.isdigit():
             continue
         if any(len(w) < 2 and not w.isdigit() for w in words):
             continue
         if any(_is_corrupted_token(w) for w in words):
             continue
-        if words[0].lower() in BOUNDARY_STOPWORDS or words[-1].lower() in BOUNDARY_STOPWORDS:
+        if _remove_accents(words[0]).lower() in STRICT_NON_NAME_START and _remove_accents(words[0]).lower() not in VN_SURNAMES_NORM:
             continue
-        norm = _remove_accents(m_clean).lower()
+        if _remove_accents(words[-1]).lower() in HARD_NON_NAME_TAIL:
+            continue
         if norm not in seen:
             seen.add(norm)
             res.append(m_clean)
@@ -766,8 +808,11 @@ def _is_clean_meaningful_keyword(
     if check_sliced and _is_sliced_entity(phrase, entities):
         return False
 
+    p_norm = _remove_accents(phrase).lower()
+    if p_norm in {"cambodia", "cambodia press", "press", "getty", "btc"}:
+        return False
+
     if require_domain_or_entity:
-        p_norm = _remove_accents(phrase).lower()
         p_norm_words = set(p_norm.split())
         ent_norms = [_remove_accents(e).lower() for e in entities]
         has_entity = any(e == p_norm or e in p_norm for e in ent_norms)
@@ -830,7 +875,7 @@ def _deduplicate_keywords(
 def extract_keyword_groups(text: str, parsed: dict = None) -> dict:
     """Trả về từ khóa trích xuất trực tiếp từ văn bản ảnh, phân theo 6 nhóm trọng tâm."""
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
-    combined = ". ".join(filter(None, [info["detected_title"], info["clean_body"]]))
+    combined = "\n".join(filter(None, [info["detected_title"], info["clean_body"]]))
     return {
         "athletes": _extract_athletes_and_coaches(combined, title_text=info["detected_title"]),
         "tournaments": _extract_tournaments(combined),
@@ -851,7 +896,7 @@ def _assemble_priority_keywords(
     """
     Sắp xếp từ khóa theo đúng thứ tự quan trọng nhất:
     1) Cầu thủ/VĐV chính -> 2) Đối thủ/VĐV thứ hai -> 3) Giải đấu ->
-    4) Môn thể thao/Đội tuyển -> 5) Thắng thua/Thành tích -> 6) Tỉ số chung cuộc -> 7) Thời gian
+    4) Môn thể thao/Đội tuyển -> 5) Thắng thua/Thành tích -> 6) Tỉ số -> 7) Thời gian
     """
     all_priority = (
         groups["athletes"]
@@ -892,7 +937,7 @@ def _assemble_priority_keywords(
 
 def extract_keywords_yake(text: str, top_n: int = 8, parsed: dict = None) -> list[str]:
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
-    combined_text = ". ".join(filter(None, [info["detected_title"], info["clean_body"]]))
+    combined_text = "\n".join(filter(None, [info["detected_title"], info["clean_body"]]))
     if not combined_text.strip():
         return []
 
@@ -907,7 +952,7 @@ def extract_keywords_yake(text: str, top_n: int = 8, parsed: dict = None) -> lis
 
 def extract_keywords_keybert(text: str, top_n: int = 8, parsed: dict = None) -> list[str]:
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
-    rich_text = ". ".join(filter(None, [
+    rich_text = "\n".join(filter(None, [
         info["detected_title"],
         info["detected_title"],
         info["clean_body"],
