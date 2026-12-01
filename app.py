@@ -1,68 +1,125 @@
 import os
 import tempfile
-import cv2
 import streamlit as st
 
-from modules.ocr_tools import auto_correct_image, ocr_easyocr, ocr_tesseract
+from modules.ocr_tools import auto_correct_image, ocr_easyocr
 from modules.keyword_tools import (
     parse_article_structure,
     extract_keyword_groups,
     extract_keywords_keybert,
-    extract_keywords_yake,
+)
+from modules.text_postprocess import (
+    clean_ocr_raw_text,
+    refine_keywords,
+    refine_keyword_groups,
 )
 from modules.search_tool import search_related_articles
 
 st.set_page_config(page_title="Tìm kiếm Báo Thể Thao qua Hình ảnh", layout="wide")
 
 st.title("Hệ thống Tìm kiếm Tin tức Thể thao dựa trên Hình ảnh")
-st.caption("Đồ án 2 - Nhập môn Công nghệ Thông tin | Luồng xử lý: Hình ảnh -> Hiệu chỉnh & OCR -> Từ khóa trọng tâm -> Tìm kiếm xếp hạng")
+st.caption("Đồ án 2 - Nhập môn Công nghệ Thông tin | Luồng xử lý: Hình ảnh -> Văn bản -> Từ khóa trọng tâm -> Tìm kiếm xếp hạng")
+
+
+@st.cache_resource(show_spinner="Đang khởi tạo hệ thống lần đầu...")
+def warmup_models():
+    from modules.ocr_tools import get_easyocr_reader
+    get_easyocr_reader()
+    extract_keywords_keybert("bóng đá việt nam", top_n=1)
+    return True
+
+
+warmup_models()
+
+
+@st.cache_data(show_spinner=False)
+def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v3") -> dict:
+    """Chạy ngầm hiệu chỉnh ảnh, OCR, làm sạch header in ấn và mở rộng tên riêng cho từ khóa."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
+        tmp.write(img_bytes)
+        tmp_path = tmp.name
+
+    try:
+        corrected_bgr, _, _ = auto_correct_image(tmp_path)
+        raw_text = ocr_easyocr(tmp_path, precorrected_bgr=corrected_bgr)
+        if not raw_text.strip():
+            return {"raw_text": "", "parsed": None, "keywords": [], "kw_groups": {}}
+
+        # Bước 1: Loại bỏ dòng header in ấn (ngày giờ + tiêu đề cắt cụt) và dấu '_' rác trước khi phân tích
+        cleaned_text, header_noise = clean_ocr_raw_text(raw_text)
+
+        parsed = parse_article_structure(cleaned_text, fetch_url=False)
+        existing_noise = list(parsed.get("noise_lines") or [])
+        for nl in header_noise:
+            if nl not in existing_noise:
+                existing_noise.insert(0, nl)
+        parsed["noise_lines"] = existing_noise
+
+        # Bước 2: Rút từ khóa (lấy dư top_n=10 để sau khi khử trùng lặp mảnh cắt cụt vẫn đủ từ khóa chất lượng)
+        raw_keywords = extract_keywords_keybert(cleaned_text, top_n=10, parsed=parsed)
+        raw_groups = extract_keyword_groups(cleaned_text, parsed=parsed)
+
+        # Bước 3: Tự động mở rộng tên riêng 4+ chữ bị cắt cụt và loại bỏ từ khóa mảnh/lỗi OCR bị bao hàm
+        ref_source = (parsed.get("clean_body") or cleaned_text).strip()
+        keywords = refine_keywords(raw_keywords, ref_source)
+        kw_groups = refine_keyword_groups(raw_groups, ref_source)
+
+        return {
+            "raw_text": cleaned_text,
+            "parsed": parsed,
+            "keywords": keywords,
+            "kw_groups": kw_groups,
+        }
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+@st.cache_data(show_spinner=False, ttl=600)
+def cached_search(
+    keywords_tuple: tuple[str, ...],
+    num_keywords: int,
+    max_results: int,
+    title_hint: str,
+    direct_source=None,
+):
+    """Lưu đệm kết quả tìm kiếm để thao tác đổi cấu hình trên web mượt hơn."""
+    return search_related_articles(
+        keywords=list(keywords_tuple),
+        num_keywords=num_keywords,
+        max_results=max_results,
+        title_hint=title_hint,
+        direct_source=direct_source,
+    )
+
 
 with st.sidebar:
     st.header("Cấu hình Hệ thống")
-    ocr_choice = st.selectbox("Công cụ OCR", ["Tesseract OCR", "EasyOCR"])
-    kw_choice = st.selectbox("Công cụ Trích xuất Từ khóa", ["YAKE!", "KeyBERT"])
     num_kw_search = st.slider("Số từ khóa dùng để tìm kiếm", min_value=3, max_value=8, value=6)
     max_res = st.slider("Số bài báo hiển thị", min_value=5, max_value=12, value=8)
-    show_deskew = st.checkbox("Hiển thị ảnh sau khi tự động hiệu chỉnh", value=True)
 
 uploaded_file = st.file_uploader("Tải lên hình ảnh bài báo thể thao (.jpg, .png)", type=["jpg", "jpeg", "png"])
 
 if uploaded_file is not None:
     col1, col2 = st.columns([1, 1.35])
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
-        tmp.write(uploaded_file.getbuffer())
-        tmp_path = tmp.name
-
-    with st.spinner("Đang kiểm tra góc chụp, hướng xoay, lật gương và hiệu chỉnh ảnh..."):
-        corrected_bgr, angle, transform_notes = auto_correct_image(tmp_path)
-
     with col1:
         st.subheader("1. Hình ảnh đầu vào")
         st.image(uploaded_file, width="stretch")
 
-        if show_deskew and transform_notes:
-            corrected_rgb = cv2.cvtColor(corrected_bgr, cv2.COLOR_BGR2RGB)
-            st.caption("Ảnh sau khi hiệu chỉnh tự động: " + " • ".join(transform_notes))
-            st.image(corrected_rgb, width="stretch")
-
     with col2:
-        with st.spinner(f"Đang nhận dạng văn bản ({ocr_choice})..."):
-            if ocr_choice == "EasyOCR":
-                raw_text = ocr_easyocr(tmp_path, precorrected_bgr=corrected_bgr)
-            else:
-                raw_text = ocr_tesseract(tmp_path, precorrected_bgr=corrected_bgr)
+        with st.spinner("Đang nhận dạng văn bản và phân tích bài báo..."):
+            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v3")
 
-        st.subheader(f"2. Văn bản trích xuất ({ocr_choice})")
+        raw_text = data["raw_text"]
+        st.subheader("2. Văn bản trích xuất")
 
         if raw_text.strip():
-            with st.spinner("Đang phân tách cấu trúc bài báo & lọc thông tin thừa..."):
-                parsed = parse_article_structure(raw_text, fetch_url=True)
+            parsed = data["parsed"]
+            keywords = data["keywords"]
+            kw_groups = data["kw_groups"]
 
-            if parsed["detected_title"]:
-                st.info(f"Tiêu đề nhận diện: {parsed['detected_title']}")
-
-            st.text_area("Nội dung bài báo đã làm sạch:", value=parsed["clean_body"] or raw_text, height=130)
+            st.text_area("Nội dung bài báo đã làm sạch:", value=parsed["clean_body"] or raw_text, height=150)
 
             if parsed["noise_lines"] or parsed["detected_urls"]:
                 with st.expander("Thông tin phụ / siêu dữ liệu đã tự động tách lọc"):
@@ -75,14 +132,7 @@ if uploaded_file is not None:
                         for nl in parsed["noise_lines"]:
                             st.caption(f"• {nl}")
 
-            with st.spinner("Đang trích xuất các từ khóa trọng tâm..."):
-                if kw_choice == "KeyBERT":
-                    keywords = extract_keywords_keybert(raw_text, top_n=8, parsed=parsed)
-                else:
-                    keywords = extract_keywords_yake(raw_text, top_n=8, parsed=parsed)
-                kw_groups = extract_keyword_groups(raw_text, parsed=parsed)
-
-            st.subheader(f"3. Từ khóa trọng tâm ({kw_choice})")
+            st.subheader("3. Từ khóa trọng tâm")
             if keywords:
                 st.write(" • ".join([f"**`{kw}`**" for kw in keywords[:num_kw_search]]))
 
@@ -103,8 +153,8 @@ if uploaded_file is not None:
                             st.write(f"**{lbl}:** {', '.join(vals[:4])}")
 
                 with st.spinner("Đang truy xuất và xếp hạng các bài báo thể thao liên quan..."):
-                    used_kws, results = search_related_articles(
-                        keywords=keywords,
+                    used_kws, results = cached_search(
+                        keywords_tuple=tuple(keywords),
                         num_keywords=num_kw_search,
                         max_results=max_res,
                         title_hint=parsed["detected_title"],
@@ -133,6 +183,3 @@ if uploaded_file is not None:
                 st.warning("Không trích xuất được từ khóa nào từ văn bản.")
         else:
             st.error("Không nhận dạng được chữ nào trong ảnh. Vui lòng chọn ảnh có chữ rõ hơn.")
-
-    if os.path.exists(tmp_path):
-        os.remove(tmp_path)
