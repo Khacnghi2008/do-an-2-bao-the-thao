@@ -89,6 +89,7 @@ if uploaded_file is not None:
                 group_labels = [
                     ("Cầu thủ / VĐV", kw_groups.get("athletes", [])),
                     ("Huấn luyện viên", kw_groups.get("coaches", [])),
+                    ("Đối thủ", kw_groups.get("opponents", [])),
                     ("Giải đấu", kw_groups.get("tournaments", [])),
                     ("Môn thể thao / Đội tuyển", kw_groups.get("sports", [])),
                     ("Kết quả / Thắng thua", kw_groups.get("results", [])),
