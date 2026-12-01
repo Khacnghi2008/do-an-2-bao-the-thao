@@ -87,12 +87,13 @@ if uploaded_file is not None:
                 st.write(" • ".join([f"**`{kw}`**" for kw in keywords[:num_kw_search]]))
 
                 group_labels = [
-                    ("Cầu thủ / VĐV / HLV", kw_groups["athletes"]),
-                    ("Giải đấu", kw_groups["tournaments"]),
-                    ("Môn thể thao / Đội tuyển", kw_groups["sports"]),
-                    ("Kết quả / Thắng thua", kw_groups["results"]),
-                    ("Tỉ số / Thành tích", kw_groups["scores"]),
-                    ("Thời gian", kw_groups["times"]),
+                    ("Cầu thủ / VĐV", kw_groups.get("athletes", [])),
+                    ("Huấn luyện viên", kw_groups.get("coaches", [])),
+                    ("Giải đấu", kw_groups.get("tournaments", [])),
+                    ("Môn thể thao / Đội tuyển", kw_groups.get("sports", [])),
+                    ("Kết quả / Thắng thua", kw_groups.get("results", [])),
+                    ("Tỉ số / Thành tích", kw_groups.get("scores", [])),
+                    ("Thời gian", kw_groups.get("times", [])),
                 ]
                 non_empty_groups = [(lbl, vals) for lbl, vals in group_labels if vals]
                 if non_empty_groups:

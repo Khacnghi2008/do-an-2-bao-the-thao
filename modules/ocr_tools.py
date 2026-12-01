@@ -13,14 +13,12 @@ if os.name == "nt":
 
 _easyocr_reader = None
 
-# Khai báo tường minh chữ hoa và chữ thường tiếng Việt (tuyệt đối không dùng dải À-Ỹ gây lỗi mã Unicode)
 VN_UPPER = "A-ZĐÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ"
 VN_LOWER = "a-zđàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
 VN_WORD_CHARS = VN_UPPER + VN_LOWER + "0-9"
 
 _TRIM_PUNCT_RE = re.compile(rf"^[^{VN_WORD_CHARS}]+|[^{VN_WORD_CHARS}]+$")
 _MIXED_CASE_RE = re.compile(rf"[{VN_LOWER}][{VN_UPPER}]")
-_UPPER_CHAR_RE = re.compile(rf"[{VN_UPPER}]")
 _VN_ACCENT_RE = re.compile(
     r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
     r"ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ]"
@@ -78,7 +76,7 @@ def _read_image_bgr(image_path: str) -> np.ndarray:
     return img
 
 
-def _resize_if_large(img: np.ndarray, max_dim: int = 2000) -> np.ndarray:
+def _resize_if_large(img: np.ndarray, max_dim: int = 2200) -> np.ndarray:
     h, w = img.shape[:2]
     longest = max(h, w)
     if longest > max_dim:
@@ -166,11 +164,13 @@ def _try_perspective_unwrap(img_bgr: np.ndarray) -> tuple[np.ndarray, bool]:
     return img_bgr, False
 
 
-def _rotate_image_bound(image: np.ndarray, angle: float) -> np.ndarray:
-    """Xoay ảnh không bị cắt mất góc chữ."""
-    if abs(angle) < 0.5:
-        return image
+def _rotate_image_bound_with_mask(image: np.ndarray, angle: float) -> tuple[np.ndarray, np.ndarray]:
+    """Xoay ảnh không bị cắt góc, đồng thời trả về mặt nạ phân biệt điểm ảnh thật với viền trắng padding."""
     h, w = image.shape[:2]
+    orig_mask = np.full((h, w), 255, dtype=np.uint8)
+    if abs(angle) < 0.5:
+        return image, orig_mask
+
     center = (w / 2.0, h / 2.0)
     M = cv2.getRotationMatrix2D(center, angle, 1.0)
     cos_v = abs(M[0, 0])
@@ -179,12 +179,98 @@ def _rotate_image_bound(image: np.ndarray, angle: float) -> np.ndarray:
     new_h = int((h * cos_v) + (w * sin_v))
     M[0, 2] += (new_w / 2.0) - center[0]
     M[1, 2] += (new_h / 2.0) - center[1]
-    return cv2.warpAffine(
+
+    rot_img = cv2.warpAffine(
         image, M, (new_w, new_h),
         flags=cv2.INTER_CUBIC,
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=(255, 255, 255),
     )
+    rot_mask = cv2.warpAffine(
+        orig_mask, M, (new_w, new_h),
+        flags=cv2.INTER_NEAREST,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    return rot_img, rot_mask
+
+
+def _crop_to_paper_region(img_bgr: np.ndarray, valid_mask: np.ndarray = None) -> np.ndarray:
+    """
+    Cắt bỏ vùng nền bàn phím/bàn gỗ tối màu và tam giác trắng dư sau khi xoay ảnh
+    để phóng to tối đa vùng trang báo thật trước khi OCR.
+    """
+    h, w = img_bgr.shape[:2]
+    if valid_mask is None:
+        valid_mask = np.full((h, w), 255, dtype=np.uint8)
+
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    valid_pixels = gray[valid_mask > 0]
+    if valid_pixels.size < 2000:
+        return img_bgr
+
+    p85 = float(np.percentile(valid_pixels, 85))
+    p15 = float(np.percentile(valid_pixels, 15))
+
+    # Nếu ảnh không có nền tối bao quanh (vd: ảnh chụp màn hình nền trắng), chỉ giữ nguyên
+    if p85 < 115.0 or (p85 - p15) < 42.0:
+        return img_bgr
+
+    scale = 1.0
+    work_g = gray
+    work_m = valid_mask
+    if max(h, w) > 900:
+        scale = 900.0 / float(max(h, w))
+        nw, nh = int(w * scale), int(h * scale)
+        work_g = cv2.resize(gray, (nw, nh), interpolation=cv2.INTER_AREA)
+        work_m = cv2.resize(valid_mask, (nw, nh), interpolation=cv2.INTER_NEAREST)
+
+    wh, ww = work_g.shape[:2]
+    valid_area = float(np.count_nonzero(work_m > 0))
+    if valid_area < 500:
+        return img_bgr
+
+    # Dùng Closing xóa nét chữ mảnh để lộ nguyên vùng giấy sáng, tách biệt khỏi bàn phím/mặt bàn tối
+    bg_only = cv2.morphologyEx(work_g, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
+    paper_thresh = max(92.0, p85 * 0.64)
+    paper_mask = ((bg_only >= paper_thresh) & (work_m > 0)).astype(np.uint8) * 255
+
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(paper_mask, connectivity=8)
+    xs1, ys1, xs2, ys2 = [], [], [], []
+    for lbl in range(1, num_labels):
+        area = float(stats[lbl, cv2.CC_STAT_AREA])
+        if area >= valid_area * 0.025:
+            x = int(stats[lbl, cv2.CC_STAT_LEFT])
+            y = int(stats[lbl, cv2.CC_STAT_TOP])
+            bw = int(stats[lbl, cv2.CC_STAT_WIDTH])
+            bh = int(stats[lbl, cv2.CC_STAT_HEIGHT])
+            xs1.append(x)
+            ys1.append(y)
+            xs2.append(x + bw)
+            ys2.append(y + bh)
+
+    if not xs1:
+        return img_bgr
+
+    x1 = int(min(xs1) / scale)
+    y1 = int(min(ys1) / scale)
+    x2 = int(max(xs2) / scale)
+    y2 = int(max(ys2) / scale)
+
+    # Thêm lề an toàn 2% để không bao giờ cắt phạm chữ ở mép giấy
+    pad_x = int(w * 0.02)
+    pad_y = int(h * 0.02)
+    x1 = max(0, x1 - pad_x)
+    y1 = max(0, y1 - pad_y)
+    x2 = min(w, x2 + pad_x)
+    y2 = min(h, y2 + pad_y)
+
+    crop_area = float((x2 - x1) * (y2 - y1))
+    total_area = float(w * h)
+    if crop_area < total_area * 0.18 or crop_area > total_area * 0.93:
+        return img_bgr
+
+    return img_bgr[y1:y2, x1:x2]
 
 
 def _estimate_skew_angle(img_bgr: np.ndarray) -> float:
@@ -246,7 +332,7 @@ def _estimate_skew_angle(img_bgr: np.ndarray) -> float:
 def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
     """
     Chỉ che khối hình ảnh minh họa / bàn phím thực sự tối đặc bằng Morphological Closing
-    (bảo toàn 100% văn bản trên giấy dù bị bóng đổ, tuyệt đối không tô trắng nhầm chữ).
+    (bảo toàn 100% văn bản trên giấy dù bị bóng đổ).
     """
     h, w = gray.shape[:2]
     non_pad = gray[gray < 250]
@@ -301,8 +387,11 @@ def _mask_dark_photo_regions(gray: np.ndarray) -> np.ndarray:
     return out
 
 
-def _enhance_for_tesseract(img_bgr: np.ndarray, target_max: int = 2300, mask_photos: bool = True) -> np.ndarray:
-    """Làm trắng nền giấy dịu, cân bằng bóng đổ cục bộ và giữ sắc nét dấu tiếng Việt ở chữ in nghiêng."""
+def _enhance_for_tesseract(img_bgr: np.ndarray, target_max: int = 2400, mask_photos: bool = True) -> np.ndarray:
+    """
+    Làm trắng nền giấy sạch mượt không khuếch đại hạt nhiễu,
+    giữ nguyên nét anti-aliased và dấu tiếng Việt cho bộ máy LSTM của Tesseract.
+    """
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     if mask_photos:
         gray = _mask_dark_photo_regions(gray)
@@ -315,24 +404,23 @@ def _enhance_for_tesseract(img_bgr: np.ndarray, target_max: int = 2300, mask_pho
         scale = target_max / float(max(h, w))
         gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
-    # Chuẩn hóa nền sáng đều mà không làm mờ các dấu nhỏ (sắc, huyền, hỏi, ngã, nặng)
-    dilated_bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19)))
-    bg = cv2.GaussianBlur(dilated_bg, (55, 55), 0)
-    norm = cv2.divide(gray, np.maximum(bg, 1), scale=255)
+    # Khử nhiễu hạt camera cực nhẹ trước khi chuẩn hóa nền
+    denoised = cv2.GaussianBlur(gray, (3, 3), 0.5)
 
-    # Cân bằng tương phản cục bộ dịu (CLAHE) giúp chữ in nghiêng hoặc vùng tối đọc rõ dấu hơn
-    clahe = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(8, 8))
-    norm = clahe.apply(norm)
+    # Ước lượng nền sáng mượt để khử bóng đổ mà không sinh viền giả
+    dilated_bg = cv2.dilate(denoised, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
+    bg = cv2.GaussianBlur(dilated_bg, (61, 61), 0)
+    norm = cv2.divide(denoised, np.maximum(bg, 1), scale=255)
 
-    # Kéo nhẹ nền sáng lên trắng tinh nhưng không cắt gắt nét mảnh
-    norm = np.clip((norm.astype(np.float32) - 12.0) * (255.0 / 236.0), 0, 255).astype(np.uint8)
-    blur = cv2.GaussianBlur(norm, (0, 0), 0.7)
+    # Kéo tương phản mượt để giấy trắng tinh và mực chữ đen rõ, giữ đủ dấu hỏi/ngã/nặng
+    norm = np.clip((norm.astype(np.float32) - 22.0) * (255.0 / 222.0), 0, 255).astype(np.uint8)
+    blur = cv2.GaussianBlur(norm, (0, 0), 0.8)
     sharp = cv2.addWeighted(norm, 1.15, blur, -0.15, 0)
     return sharp
 
 
 def _is_garbage_ocr_token(tok: str) -> bool:
-    """Phát hiện từ rác thực sự do nhiễu ảnh (đã sửa triệt để lỗi mã Unicode tiếng Việt)."""
+    """Phát hiện từ rác thực sự do nhiễu ảnh (hỗ trợ đầy đủ Unicode tiếng Việt)."""
     t = unicodedata.normalize("NFC", str(tok)).strip()
     if not t:
         return True
@@ -349,21 +437,17 @@ def _is_garbage_ocr_token(tok: str) -> bool:
     if len(core) == 1:
         return core.lower() not in {"ở", "ý", "á", "à", "ô", "a", "b", "c"}
 
-    # Chỉ coi là lỗi hoa/thường khi chữ thường đứng trước chữ HOA THẬT (vd: eRe, aIt, eM)
     if _MIXED_CASE_RE.search(core):
         if core[0].islower() or len(core) <= 5:
             return True
 
-    # Viết hoa toàn bộ nhưng không phải từ viết tắt thể thao hợp lệ (vd: BEE, UEP, ÔN, TUỆ, SBS)
     if core.isupper() and len(core) >= 2:
         return True
 
-    # Lẫn chữ và số không phải mã thể thao
     if re.search(rf"[{VN_UPPER}{VN_LOWER}]", core) and re.search(r"\d", core):
         if not re.fullmatch(r"(?:\d+m|\d+x\d+m|s\d+|sb\d+|sm\d+|b\d+(?:b\d+)?|u\d{2}|cr7|f1)", core, re.IGNORECASE):
             return True
 
-    # Từ có dấu tiếng Việt nhưng sai cấu trúc âm tiết (vd: Omén có 2 cụm nguyên âm tách rời)
     if _VN_ACCENT_RE.search(core):
         no_acc = _strip_accents(core)
         if len(core) > 8 or len(re.findall(r"[aeiouy]+", no_acc)) != 1:
@@ -466,20 +550,31 @@ def _detect_and_fix_flip_and_rotation(img_bgr: np.ndarray) -> tuple[np.ndarray, 
 
 
 def auto_correct_image(image_path: str) -> tuple[np.ndarray, float, list[str]]:
-    """Pipeline hiệu chỉnh hình học: kéo phẳng góc xéo -> căn thẳng góc nghiêng -> chống lật gương & xoay 180°."""
+    """
+    Pipeline hiệu chỉnh hình học:
+    1) Kéo phẳng góc xéo -> 2) Căn thẳng góc nghiêng -> 3) Cắt gọn vùng giấy báo khỏi nền tối -> 4) Chống lật gương & xoay 180°.
+    """
     img_bgr = _resize_if_large(_read_image_bgr(image_path))
     notes = []
     total_angle = 0.0
+    valid_mask = np.full(img_bgr.shape[:2], 255, dtype=np.uint8)
 
     img_bgr, did_unwrap = _try_perspective_unwrap(img_bgr)
     if did_unwrap:
         notes.append("Kéo phẳng góc máy xéo")
+        valid_mask = np.full(img_bgr.shape[:2], 255, dtype=np.uint8)
 
     fine_angle = _estimate_skew_angle(img_bgr)
     if abs(fine_angle) >= 1.2:
-        img_bgr = _rotate_image_bound(img_bgr, fine_angle)
+        img_bgr, valid_mask = _rotate_image_bound_with_mask(img_bgr, fine_angle)
         total_angle += fine_angle
         notes.append(f"Căn thẳng góc nghiêng ({fine_angle:+.1f}°)")
+
+    # Cắt bỏ nền bàn phím/bàn tối và khoảng trắng dư để phóng nét tối đa nội dung bài báo
+    before_shape = img_bgr.shape[:2]
+    img_bgr = _crop_to_paper_region(img_bgr, valid_mask)
+    if img_bgr.shape[:2] != before_shape:
+        notes.append("Cắt gọn khung trang báo")
 
     img_bgr, flip_notes = _detect_and_fix_flip_and_rotation(img_bgr)
     notes.extend(flip_notes)
@@ -487,7 +582,8 @@ def auto_correct_image(image_path: str) -> tuple[np.ndarray, float, list[str]]:
     if flip_notes:
         re_angle = _estimate_skew_angle(img_bgr)
         if abs(re_angle) >= 1.5:
-            img_bgr = _rotate_image_bound(img_bgr, re_angle)
+            img_bgr, valid_mask = _rotate_image_bound_with_mask(img_bgr, re_angle)
+            img_bgr = _crop_to_paper_region(img_bgr, valid_mask)
             total_angle += re_angle
 
     return img_bgr, total_angle, notes
@@ -499,8 +595,8 @@ def auto_deskew_image(image_path: str) -> tuple[np.ndarray, float]:
 
 
 def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm: int = 6) -> tuple[str, int]:
-    """Chạy 1 lượt Tesseract, bảo toàn toàn bộ dòng văn bản bài báo chính và loại dòng rác/mép giấy vụn."""
-    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2300, mask_photos=mask_photos)
+    """Chạy 1 lượt Tesseract, bảo toàn đầy đủ dòng bài báo thật và lọc bỏ dòng nhiễu rác."""
+    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2400, mask_photos=mask_photos)
     pil_img = Image.fromarray(enhanced)
 
     data = pytesseract.image_to_data(
@@ -530,7 +626,7 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
 
     for key in sorted(line_groups.keys()):
         items = line_groups[key]
-        kept = [(w, c) for w, c in items if not (c < 20 and _is_garbage_ocr_token(w))]
+        kept = [(w, c) for w, c in items if not (c < 22 and _is_garbage_ocr_token(w))]
         if not kept:
             continue
 
@@ -544,7 +640,6 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
         if sum(ch.isalpha() for ch in line_str) < 3:
             continue
 
-        # Loại dòng nhiễu rác rõ rệt sinh ra từ ảnh/bàn phím/mép giấy mờ
         if avg_conf < 28 and junk_ratio >= 0.45:
             continue
         if len(words) >= 4 and junk_ratio >= 0.50 and avg_conf < 58:
@@ -552,7 +647,6 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
         if len(valid_words_in_line) == 0:
             continue
 
-        # Bỏ các token rác độ tin cậy thấp lẻ tẻ bám ở mép dòng
         polished = [w for w, c in kept if not (c < 40 and _is_garbage_ocr_token(w))]
         if polished:
             clean_lines.append(" ".join(polished))
@@ -580,7 +674,7 @@ def ocr_tesseract(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
     if best_text.strip():
         return best_text
 
-    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2300, mask_photos=False)
+    enhanced = _enhance_for_tesseract(deskewed_bgr, target_max=2400, mask_photos=False)
     raw = pytesseract.image_to_string(Image.fromarray(enhanced), lang="vie+eng", config="--oem 1 --psm 6")
     return "\n".join(" ".join(l.split()) for l in raw.splitlines() if l.strip())
 
