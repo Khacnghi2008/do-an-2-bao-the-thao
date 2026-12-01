@@ -528,7 +528,7 @@ def _detect_and_fix_flip_and_rotation(img_bgr: np.ndarray) -> tuple[np.ndarray, 
         best = max(candidates + extra, key=lambda x: x[1])
 
     mode = best[0]
-    if mode == "normal" or best[1] < s0 + 18.0:
+    if mode == "normal" or best[1] < s0 + 18.0 or best[2] < 3 or best[2] < k0 + 2:
         return img_bgr, []
 
     if mode == "rot180":
@@ -655,21 +655,50 @@ def _run_tesseract_pass(deskewed_bgr: np.ndarray, mask_photos: bool = True, psm:
     return "\n".join(clean_lines), valid_word_total
 
 
+def _score_extracted_text(text: str) -> tuple[int, int]:
+    """Đánh giá chất lượng văn bản OCR: (số từ thuộc từ vựng tiếng Việt, tổng số từ hợp lệ)."""
+    if not text or not text.strip():
+        return 0, 0
+    known_hits = 0
+    valid_words = 0
+    for tok in text.split():
+        clean = _TRIM_PUNCT_RE.sub("", tok)
+        if len(clean) < 2:
+            continue
+        if not _is_garbage_ocr_token(tok):
+            valid_words += 1
+            if _strip_accents(clean) in _ORIENTATION_VOCAB:
+                known_hits += 1
+    return known_hits, valid_words
+
+
 def ocr_tesseract(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
     """Trích xuất đầy đủ văn bản bài báo bằng Tesseract OCR kèm lượt đối chiếu dự phòng."""
     deskewed_bgr = precorrected_bgr if precorrected_bgr is not None else auto_correct_image(image_path)[0]
 
     best_text, best_count = _run_tesseract_pass(deskewed_bgr, mask_photos=True, psm=6)
+    best_k, best_v = _score_extracted_text(best_text)
 
-    if best_count < 25:
+    if best_count < 25 or best_k < 3:
         t2, c2 = _run_tesseract_pass(deskewed_bgr, mask_photos=False, psm=6)
-        if c2 > best_count:
-            best_text, best_count = t2, c2
+        k2, v2 = _score_extracted_text(t2)
+        if (k2, v2, c2) > (best_k, best_v, best_count):
+            best_text, best_count, best_k, best_v = t2, c2, k2, v2
 
-    if best_count < 20:
+    if best_count < 20 or best_k < 3:
         t3, c3 = _run_tesseract_pass(deskewed_bgr, mask_photos=True, psm=3)
-        if c3 > best_count:
-            best_text, best_count = t3, c3
+        k3, v3 = _score_extracted_text(t3)
+        if (k3, v3, c3) > (best_k, best_v, best_count):
+            best_text, best_count, best_k, best_v = t3, c3, k3, v3
+
+    # Dự phòng cho ảnh có hình minh họa quá lớn: thử đọc trên ảnh gốc với psm=11 (văn bản rải rác) và psm=6
+    if best_k < 3 or best_v < 8:
+        raw_bgr = _resize_if_large(_read_image_bgr(image_path))
+        for psm_try in (11, 6):
+            tr, cr = _run_tesseract_pass(raw_bgr, mask_photos=False, psm=psm_try)
+            kr, vr = _score_extracted_text(tr)
+            if (kr, vr, cr) > (best_k, best_v, best_count):
+                best_text, best_count, best_k, best_v = tr, cr, kr, vr
 
     if best_text.strip():
         return best_text
@@ -679,11 +708,10 @@ def ocr_tesseract(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
     return "\n".join(" ".join(l.split()) for l in raw.splitlines() if l.strip())
 
 
-def ocr_easyocr(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
-    """Trích xuất văn bản bằng EasyOCR, lọc hộp nhiễu và gom dòng theo tọa độ chuẩn."""
-    deskewed_bgr = precorrected_bgr if precorrected_bgr is not None else auto_correct_image(image_path)[0]
+def _run_easyocr_on_array(img_bgr: np.ndarray) -> str:
+    """Chạy EasyOCR trên 1 mảng ảnh BGR, lọc nhiễu và sắp xếp dòng theo tọa độ."""
     reader = get_easyocr_reader()
-    results = reader.readtext(deskewed_bgr, detail=1)
+    results = reader.readtext(img_bgr, detail=1)
     if not results:
         return ""
 
@@ -727,3 +755,19 @@ def ocr_easyocr(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
         output_lines.append(" ".join(d["text"] for d in line))
 
     return "\n".join(output_lines)
+
+
+def ocr_easyocr(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
+    """Trích xuất văn bản bằng EasyOCR, lọc hộp nhiễu và có lượt dự phòng đọc ảnh gốc nếu kết quả quá ít chữ."""
+    deskewed_bgr = precorrected_bgr if precorrected_bgr is not None else auto_correct_image(image_path)[0]
+    text = _run_easyocr_on_array(deskewed_bgr)
+
+    k_main, v_main = _score_extracted_text(text)
+    if k_main < 3 or v_main < 8:
+        raw_bgr = _resize_if_large(_read_image_bgr(image_path))
+        raw_text = _run_easyocr_on_array(raw_bgr)
+        k_raw, v_raw = _score_extracted_text(raw_text)
+        if (k_raw, v_raw) > (k_main, v_main):
+            return raw_text
+
+    return text

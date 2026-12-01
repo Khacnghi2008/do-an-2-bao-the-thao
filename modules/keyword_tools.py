@@ -1584,10 +1584,21 @@ def _assemble_priority_keywords(
         c_ath[2:] + c_coa[1:] + c_opp[1:] + c_tou[1:] + c_spo[1:] + c_res[1:] + c_sco[1:] + c_tim[1:] + algo_ranked
     )
     return _deduplicate_keywords(ordered, top_n, reference_text, all_entities, protected, doc_accent_map)
-
+def _ensure_non_empty_parsed(raw_text: str, info: dict) -> dict:
+    body = (info.get("clean_body") or "").strip()
+    title = (info.get("detected_title") or "").strip()
+    if len((title + " " + body).split()) < 10 and raw_text and raw_text.strip():
+        cleaned = re.sub(r"\(\s*[ẢảAa]nh\s*[:\-][^)]*\)?", "", raw_text)
+        cleaned = re.sub(r"https?://\S+", "", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned:
+            info = dict(info)
+            info["clean_body"] = cleaned
+    return info
 
 def extract_keywords_yake(text: str, top_n: int = 8, parsed: dict = None) -> list[str]:
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
+    info = _ensure_non_empty_parsed(text, info)
     combined_text = "\n".join(filter(None, [info["detected_title"], info["clean_body"]]))
     if not combined_text.strip():
         return []
@@ -1609,6 +1620,7 @@ def extract_keywords_yake(text: str, top_n: int = 8, parsed: dict = None) -> lis
 
 def extract_keywords_keybert(text: str, top_n: int = 8, parsed: dict = None) -> list[str]:
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
+    info = _ensure_non_empty_parsed(text, info)
     rich_text = "\n".join(filter(None, [
         info["detected_title"],
         info["detected_title"],
@@ -1659,16 +1671,25 @@ def extract_keywords_keybert(text: str, top_n: int = 8, parsed: dict = None) -> 
     kb_ranked = []
     if candidate_pool:
         try:
+            # Chuyển ứng viên về chữ thường trước khi đưa vào KeyBERT để tránh cảnh báo sklearn, rồi ánh xạ lại chữ hoa chuẩn
+            lower_to_orig = {}
+            lower_candidates = []
+            for cand in candidate_pool:
+                lc = cand.lower()
+                if lc not in lower_to_orig:
+                    lower_to_orig[lc] = cand
+                    lower_candidates.append(lc)
+
             kb_raw = model.extract_keywords(
                 rich_text,
-                candidates=candidate_pool,
+                candidates=lower_candidates,
                 keyphrase_ngram_range=(1, 5),
                 stop_words=None,
                 use_mmr=True,
                 diversity=0.55,
-                top_n=min(top_n + 4, len(candidate_pool)),
+                top_n=min(top_n + 4, len(lower_candidates)),
             )
-            kb_ranked = [kw for kw, _ in kb_raw]
+            kb_ranked = [lower_to_orig.get(kw, kw) for kw, _ in kb_raw]
         except Exception:
             kb_ranked = candidate_pool
 

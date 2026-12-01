@@ -41,8 +41,9 @@ def keyword_recall(human_kws: list[str], pred_kws: list[str]) -> float:
 def main():
     gt_df = pd.read_csv("data/ground_truth.csv")
     ocr_df = pd.read_csv("evaluation/results/ocr_detailed_results.csv")
-    merged = pd.merge(gt_df, ocr_df, on=["image_name", "criterion"])
-
+    if "criterion" in ocr_df.columns:
+        ocr_df = ocr_df.drop(columns=["criterion"])
+    merged = pd.merge(gt_df, ocr_df, on="image_name")
     rows = []
     for _, row in merged.iterrows():
         text_input = unicodedata.normalize("NFC", str(row["easyocr_text"]))
