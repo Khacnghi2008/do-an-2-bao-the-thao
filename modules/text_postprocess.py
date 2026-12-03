@@ -22,7 +22,16 @@ _BROWSER_PRINT_HEADER_RE = re.compile(
     r"^\s*\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\s*[,.\-|]?\s*\d{1,2}[:.\-]\d{2}\s*(?:AM|PM|SA|CH)\b",
     re.IGNORECASE,
 )
-
+_TIME_ONLY_PRINT_HEADER_RE = re.compile(r"^\s*\d{1,2}[:.\-]\d{2}\s*(?:AM|PM|SA|CH)\b", re.IGNORECASE)
+_OCR_TYPO_FIXES = [
+    (re.compile(r"\b([Vv])iệt\s+năm\b"), r"\1iệt Nam"),
+    (re.compile(r"\b([Vv])iệt\s+Narn\b"), r"\1iệt Nam"),
+    (re.compile(r"\bPara\s+Gam[ce]s?\b", re.IGNORECASE), "Para Games"),
+    (re.compile(r"\b([Vv])an\s+động\s+viên\b"), r"\1ận động viên"),
+    (re.compile(r"\b([Tt])hể\s+thaq\b"), r"\1hể thao"),
+    (re.compile(r"\b([Cc])ơ\s+vua\b"), r"\1ờ vua"),
+    (re.compile(r"\b([Pp])hvc\b"), r"\1hục"),
+]
 # Dòng chỉ chứa ngày giờ xuất bản
 _STANDALONE_DATE_RE = re.compile(
     r"^\s*(?:(?:thứ\s+(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ\s+nhật)\s*[,|\-–]?\s*)?"
@@ -137,8 +146,8 @@ def _line_is_running_header_duplicate(cand_line: str, other_lines: list[str]) ->
 def clean_ocr_raw_text(raw_text: str) -> tuple[str, list[str]]:
     """
     Làm sạch tổng quát văn bản OCR trước khi tách cấu trúc và rút từ khóa:
-    - Chuyển dấu gạch dưới rác giữa các chữ thành khoảng trắng.
-    - Loại bỏ dòng header in ấn trình duyệt (ngày giờ + tiêu đề cắt cụt) và dòng ngày giờ rời.
+    - Chuyển dấu gạch dưới rác giữa các chữ thành khoảng trắng và sửa lỗi OCR hệ thống.
+    - Loại bỏ dòng header in ấn trình duyệt (ngày giờ hoặc chỉ có giờ) và dòng ngày giờ rời.
     - Loại bỏ dòng running-header lặp/cắt cụt ở mép đầu hoặc cuối trang.
     """
     if not raw_text or not raw_text.strip():
@@ -149,13 +158,19 @@ def clean_ocr_raw_text(raw_text: str) -> tuple[str, list[str]]:
     for raw_ln in raw_text.splitlines():
         ln = unicodedata.normalize("NFC", raw_ln)
         ln = re.sub(rf"(?<=[{VN_LETTERS}0-9])_+(?=[{VN_LETTERS}0-9])", " ", ln)
+        for pat, rep in _OCR_TYPO_FIXES:
+            ln = pat.sub(rep, ln)
         ln = re.sub(r"\s+", " ", ln).strip()
         if ln:
             lines.append(ln)
 
     kept_stage1 = []
     for ln in lines:
-        if _BROWSER_PRINT_HEADER_RE.match(ln) or _STANDALONE_DATE_RE.match(ln):
+        if (
+            _BROWSER_PRINT_HEADER_RE.match(ln)
+            or _TIME_ONLY_PRINT_HEADER_RE.match(ln)
+            or _STANDALONE_DATE_RE.match(ln)
+        ):
             removed_noise.append(ln)
             continue
         kept_stage1.append(ln)
@@ -175,8 +190,6 @@ def clean_ocr_raw_text(raw_text: str) -> tuple[str, list[str]]:
     if not cleaned:
         return "\n".join(lines), []
     return cleaned, removed_noise
-
-
 def _is_capitalized_proper_token(tok: str) -> bool:
     core = re.sub(rf"^[^{VN_LETTERS}0-9]+|[^{VN_LETTERS}0-9]+$", "", tok)
     if not core:

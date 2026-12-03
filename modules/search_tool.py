@@ -1,292 +1,380 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import html
-import json
-import os
 import re
 import unicodedata
-import urllib.parse
-import urllib.request
+from urllib.parse import quote_plus, urlparse
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
-TRUSTED_VN_NEWS_DOMAINS = {
-    "dantri.com.vn": "Báo Dân trí",
-    "vnexpress.net": "VnExpress",
-    "tuoitre.vn": "Báo Tuổi Trẻ",
-    "thanhnien.vn": "Báo Thanh Niên",
-    "vietnamnet.vn": "VietNamNet",
-    "laodong.vn": "Báo Lao Động",
-    "tienphong.vn": "Báo Tiền Phong",
-    "thethao247.vn": "Thể Thao 247",
-    "bongdaplus.vn": "Bóng Đá+",
-    "webthethao.vn": "Webthethao",
-    "vtv.vn": "VTV News",
-    "vov.vn": "VOV",
-    "nhandan.vn": "Báo Nhân Dân",
-    "nld.com.vn": "Báo Người Lao Động",
-    "sggp.org.vn": "Báo SGGP",
-    "plo.vn": "Báo Pháp Luật TP.HCM",
-    "24h.com.vn": "24h",
-    "thethaovanhoa.vn": "Thể thao & Văn hóa",
-    "baotintuc.vn": "Báo Tin Tức",
-    "znews.vn": "Znews",
-    "tdtt.gov.vn": "Cục TDTT Việt Nam",
+import requests
+
+try:
+    from ddgs import DDGS
+except ImportError:
+    try:
+        from duckduckgo_search import DDGS
+    except ImportError:
+        DDGS = None
+
+# =============================================================================
+# 1. CẤU HÌNH NGUỒN BÁO & HẰNG SỐ PHÂN LOẠI TỪ KHÓA
+# =============================================================================
+_HTTP_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
 }
 
-_DETAIL_ONLY_RE = re.compile(
-    r"^(?:t[ỷỉ]\s+số\s+\d+-\d+|\d+-\d+|ngày\s+\d+/\d+|tháng\s+\d+|năm\s+\d{4}|\d+/\d+(?:/\d+)?|\d+\s+phút.*)$",
-    re.IGNORECASE,
+_KNOWN_SOURCES = {
+    "dantri.com.vn": "Báo Dân trí",
+    "vnexpress.net": "VnExpress",
+    "tuoitre.vn": "Tuổi Trẻ",
+    "thanhnien.vn": "Thanh Niên",
+    "vietnamnet.vn": "VietNamNet",
+    "24h.com.vn": "24h",
+    "thethao247.vn": "Thể Thao 247",
+    "bongdaplus.vn": "Bóng Đá Plus",
+    "vtcnews.vn": "VTC News",
+    "vtv.vn": "VTV",
+    "vov.vn": "VOV",
+    "laodong.vn": "Lao Động",
+    "nhandan.vn": "Nhân Dân",
+    "tienphong.vn": "Tiền Phong",
+    "nld.com.vn": "Người Lao Động",
+    "sggp.org.vn": "Sài Gòn Giải Phóng",
+    "qdnd.vn": "Quân Đội Nhân Dân",
+    "baomoi.com": "Báo Mới",
+    "baotintuc.vn": "Báo Tin Tức",
+    "vietnamplus.vn": "VietnamPlus",
+    "znews.vn": "Znews",
+    "kenh14.vn": "Kenh14",
+    "soha.vn": "Soha",
+    "nguoiduatin.vn": "Người Đưa Tin",
+    "webthethao.vn": "Webthethao",
+}
+
+_VN_SURNAMES = {
+    "nguyen", "tran", "le", "pham", "hoang", "huynh", "phan", "vu", "vo",
+    "dang", "bui", "do", "ho", "ngo", "duong", "ly", "trinh", "dinh", "dao",
+    "doan", "truong", "cao", "mai", "luong", "ta", "thai", "chau", "ton",
+    "quach", "la", "to", "tang", "ha", "chu", "mac", "vong", "danh", "thach",
+}
+
+_ANCHOR_HINTS = (
+    "cup", "games", "league", "open", "olympic", "asiad", "asean", "sea",
+    "world", "euro", "aff", "avc", "para", "championship", "giai", "vo dich",
+    "chung ket", "ban ket", "tuyen", "doi tuyen", "bong da", "bong chuyen",
+    "boi loi", "co vua", "cau long", "billiards", "pool", "dien kinh",
 )
 
+_KNOWN_SINGLE_LATIN = {
+    "kazakhstan", "indonesia", "thailand", "malaysia", "singapore", "campuchia",
+    "philippines", "myanmar", "laos", "vietnam", "japan", "korea", "china",
+    "ronaldo", "messi", "arsenal", "liverpool", "chelsea", "barcelona",
+    "olympic", "olympiad", "asiad", "premier", "league", "wimbledon", "roland",
+}
 
-def _norm(text: str) -> str:
+_STOP_MATCH_TOKENS = {
+    "va", "cua", "o", "tai", "trong", "cho", "voi", "la", "da", "se", "dang",
+    "cac", "nhung", "mot", "the", "thao", "giai", "doi", "tuyen", "nam", "nu",
+}
+
+_QUERY_TYPO_FIXES = [
+    (re.compile(r"\b([Vv])iệt\s+năm\b"), r"\1iệt Nam"),
+    (re.compile(r"\b([Vv])iệt\s+Narn\b"), r"\1iệt Nam"),
+    (re.compile(r"\bPara\s+Gam[ce]s?\b", re.IGNORECASE), "Para Games"),
+    (re.compile(r"\b([Cc])ơ\s+vua\b"), r"\1ờ vua"),
+    (re.compile(r"\b([Pp])hvc\b"), r"\1hục"),
+]
+
+
+# =============================================================================
+# 2. CHUẨN HÓA VĂN BẢN, NHẬN DIỆN NGUỒN & SO KHỚP TỪ KHÓA THÔNG MINH
+# =============================================================================
+def _strip_accents(text: str) -> str:
     text = unicodedata.normalize("NFC", str(text)).replace("đ", "d").replace("Đ", "D").lower()
-    nfkd = unicodedata.normalize("NFKD", text)
-    clean = "".join(c for c in nfkd if not unicodedata.combining(c))
-    clean = re.sub(r"[^\w\s]", " ", clean)
-    return " ".join(clean.split())
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
-def _clean_html(raw: str) -> str:
-    txt = re.sub(r"<[^>]+>", " ", str(raw))
-    return " ".join(html.unescape(txt).split())
+def _norm_tokens(text: str) -> list[str]:
+    return [t for t in re.sub(r"[^\w\s]", " ", _strip_accents(text)).split() if t]
 
 
-def _sanitize_source_label(source_name: str, href: str = "") -> str:
-    """Đảm bảo nhãn nguồn hiển thị luôn là tên tòa soạn báo, không bao giờ lộ tên máy tìm kiếm."""
-    domain = urllib.parse.urlparse(href).netloc.lower().replace("www.", "") if href else ""
-    for dom_key, nice_name in TRUSTED_VN_NEWS_DOMAINS.items():
-        if dom_key in domain:
-            return nice_name
-
-    src = str(source_name or "").strip()
-    if src and not re.search(r"google|bing|duckduckgo|yahoo", src, flags=re.IGNORECASE):
-        return src
-
-    if domain and not re.search(r"google|bing|duckduckgo|yahoo", domain, flags=re.IGNORECASE):
-        return domain
-
-    return "Báo điện tử"
+def _clean_html(text: str) -> str:
+    clean = re.sub(r"<[^>]+>", " ", html.unescape(str(text or "")))
+    return re.sub(r"\s+", " ", clean).strip()
 
 
-def _is_direct_publisher_url(href: str) -> bool:
-    if not href:
+def _sanitize_keyword(kw: str) -> str:
+    out = unicodedata.normalize("NFC", str(kw or "")).strip()
+    for pat, rep in _QUERY_TYPO_FIXES:
+        out = pat.sub(rep, out)
+    return re.sub(r"\s+", " ", out).strip()
+
+
+def _extract_source_name(url: str, fallback: str = "") -> str:
+    if fallback and fallback.strip():
+        return fallback.strip()
+    try:
+        host = urlparse(url).netloc.lower().removeprefix("www.")
+        for domain, label in _KNOWN_SOURCES.items():
+            if host == domain or host.endswith("." + domain):
+                return label
+        return host or "Báo điện tử"
+    except Exception:
+        return "Báo điện tử"
+
+
+def _levenshtein_le1(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
         return False
-    dom = urllib.parse.urlparse(href).netloc.lower()
-    return bool(dom) and not re.search(r"google\.|bing\.|duckduckgo\.|yahoo\.", dom)
+    if len(a) == len(b):
+        return sum(c1 != c2 for c1, c2 in zip(a, b)) <= 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    i = j = diffs = 0
+    while i < len(short) and j < len(long_):
+        if short[i] == long_[j]:
+            i += 1
+        else:
+            diffs += 1
+            if diffs > 1:
+                return False
+        j += 1
+    return True
 
 
-def _fetch_google_cse_api(query: str, limit: int = 8) -> list[dict]:
-    """Chạy ngầm Google Custom Search JSON API nếu có cấu hình key trong môi trường."""
-    api_key = os.getenv("GOOGLE_API_KEY", "").strip()
-    cx = os.getenv("GOOGLE_CX", "").strip()
-    if not api_key or not cx or not query.strip():
-        return []
+def _is_person_entity(kw: str) -> bool:
+    """Nhận diện từ khóa là tên VĐV/HLV (2–5 từ viết hoa hoặc có tiền tố chức danh)."""
+    words = kw.split()
+    if not (2 <= len(words) <= 5):
+        return False
+    norm = _strip_accents(kw)
+    if norm.startswith(("hlv ", "vdv ", "kinh ngu ", "ky thu ", "co thu ")):
+        return True
+    if any(h in norm for h in _ANCHOR_HINTS) or any(ch.isdigit() for ch in kw):
+        return False
+    first = _strip_accents(words[0])
+    cap_ratio = sum(1 for w in words if w and w[0].isupper()) / len(words)
+    return (first in _VN_SURNAMES and cap_ratio >= 0.6) or cap_ratio == 1.0
+
+
+def _quote_person(person: str) -> str:
+    """Bỏ chức danh trước khi bọc ngoặc kép để 'HLV Tuấn Kiệt' vẫn khớp 'HLV Nguyễn Tuấn Kiệt'."""
+    core = re.sub(r"^(?:HLV|VĐV|VDV|kình\s+ngư|kỳ\s+thủ|cơ\s+thủ|tay\s+vợt)\s+", "", person.strip(), flags=re.IGNORECASE)
+    return f'"{core or person.strip()}"'
+
+
+def _is_anchor_keyword(kw: str) -> bool:
+    """Nhận diện từ khóa ngữ cảnh giải đấu, môn thể thao hoặc đội tuyển."""
+    norm = _strip_accents(kw)
+    return bool(re.search(r"\b(?:19|20)\d{2}\b", norm)) or any(h in norm for h in _ANCHOR_HINTS)
+
+
+def _is_likely_ocr_outlier(kw: str) -> bool:
+    """Nhận diện từ đơn không dấu bất thường (vd: 'Premior') để không làm hỏng truy vấn AND."""
+    words = kw.split()
+    if len(words) != 1:
+        return False
+    w = words[0]
+    norm = _strip_accents(w)
+    if len(w) <= 2 or w.isupper() or any(ch.isdigit() for ch in w) or norm != w.lower():
+        return False
+    return norm not in _KNOWN_SINGLE_LATIN
+
+
+def _keyword_matches_text(kw: str, norm_text: str, text_tokens: set[str]) -> bool:
+    """Kiểm tra từ khóa khớp với tiêu đề + trích đoạn + URL (bỏ dấu & dung sai 1 ký tự OCR)."""
+    norm_kw = _strip_accents(kw).strip()
+    if not norm_kw:
+        return False
+    if norm_kw in norm_text:
+        return True
+
+    kw_tokens = _norm_tokens(kw)
+    if not kw_tokens:
+        return False
+
+    if len(kw_tokens) == 1:
+        tok = kw_tokens[0]
+        if tok in text_tokens:
+            return True
+        if len(tok) >= 5 and not tok.isdigit():
+            return any(abs(len(t) - len(tok)) <= 1 and t[0] == tok[0] and _levenshtein_le1(tok, t) for t in text_tokens)
+        return False
+
+    digits = [t for t in kw_tokens if t.isdigit()]
+    if digits and not all(d in text_tokens for d in digits):
+        return False
+
+    sig_tokens = [t for t in kw_tokens if t not in _STOP_MATCH_TOKENS] or kw_tokens
+    hits = 0
+    for tk in sig_tokens:
+        if tk in text_tokens:
+            hits += 1
+        elif len(tk) >= 4 and not tk.isdigit():
+            if any(abs(len(t) - len(tk)) <= 1 and t[0] == tk[0] and _levenshtein_le1(tk, t) for t in text_tokens):
+                hits += 1
+
+    threshold = 0.75 if _is_person_entity(kw) else 0.65
+    return (hits / len(sig_tokens)) >= threshold
+
+
+# =============================================================================
+# 3. LẬP KẾ HOẠCH TRUY VẤN ĐA TẦNG (CHỐNG NHIỄU 1 TỪ KHÓA LÀM CHẾT TÌM KIẾM)
+# =============================================================================
+def _build_search_plan(selected_kws: list[str], title_hint: str = "") -> list[dict]:
+    """Tách bộ từ khóa thành 4–5 truy vấn gọn tập trung theo VĐV + Giải đấu/Môn."""
+    clean_kws = [_sanitize_keyword(k) for k in selected_kws if str(k).strip()]
+    reliable_kws = [k for k in clean_kws if not _is_likely_ocr_outlier(k)] or clean_kws
+
+    persons = [k for k in reliable_kws if _is_person_entity(k)]
+    anchors = [k for k in reliable_kws if _is_anchor_keyword(k) and k not in persons]
+    details = [k for k in reliable_kws if k not in persons and k not in anchors]
+
+    primary_anchor = anchors[0] if anchors else (reliable_kws[1] if len(reliable_kws) > 1 else "")
+    secondary_anchor = anchors[1] if len(anchors) > 1 else ""
+
+    plan, seen_queries = [], set()
+
+    def _add(query: str, intent_kws: list[str], weight: float, exact_entity: bool = False):
+        q = re.sub(r"\s+", " ", query).strip()
+        q_key = _strip_accents(q)
+        if not q or len(q_key) < 4 or q_key in seen_queries:
+            return
+        seen_queries.add(q_key)
+        plan.append({
+            "query": q,
+            "intent_kws": [k for k in intent_kws if k],
+            "weight": weight,
+            "exact_entity": exact_entity,
+        })
+
+    # Tầng 1: Truy vấn theo từng VĐV chính + Giải đấu/Ngữ cảnh chính
+    for idx, person in enumerate(persons[:2]):
+        q_person = _quote_person(person)
+        if primary_anchor:
+            _add(f"{q_person} {primary_anchor}", [person, primary_anchor], 1.35 - idx * 0.1, exact_entity=True)
+        elif secondary_anchor:
+            _add(f"{q_person} {secondary_anchor}", [person, secondary_anchor], 1.25 - idx * 0.1, exact_entity=True)
+        else:
+            _add(f"{q_person} thể thao", [person], 1.15, exact_entity=True)
+
+    # Tầng 2: Tổ hợp lõi 3 từ khóa sạch (đã loại từ đơn nhiễu OCR)
+    core_combo = []
+    for bucket in (persons[:1], anchors[:2], details[:1], reliable_kws):
+        for kw in bucket:
+            if kw not in core_combo and len(core_combo) < 3:
+                core_combo.append(kw)
+    if core_combo:
+        _add(" ".join(core_combo), core_combo, 1.30)
+
+    # Tầng 3: VĐV chính + Môn/Đội tuyển thứ 2 (vd: "Nguyễn Thị Mỹ Linh" tuyển cờ vua Việt Nam)
+    if persons and secondary_anchor:
+        _add(f"{_quote_person(persons[0])} {secondary_anchor}", [persons[0], secondary_anchor], 1.25, exact_entity=True)
+
+    # Tầng 4: Tổ hợp giải đấu + môn/thành tích để bổ sung các bài tổng hợp cùng sự kiện
+    if len(anchors) >= 2:
+        _add(f"{anchors[0]} {anchors[1]}", anchors[:2], 1.05)
+    elif anchors and details:
+        _add(f"{anchors[0]} {details[0]}", [anchors[0], details[0]], 1.00)
+
+    # Tầng 5: Tiêu đề nhận diện (nếu rõ ràng)
+    clean_title = _sanitize_keyword(title_hint)
+    if clean_title and 5 <= len(clean_title.split()) <= 18:
+        _add(clean_title, reliable_kws[:3], 1.20)
+
+    return plan[:5]
+
+
+# =============================================================================
+# 4. BỘ GỌI TÌM KIẾM SONG SONG (GOOGLE NEWS RSS + DUCKDUCKGO WEB)
+# =============================================================================
+def _search_google_news_rss(query: str, max_items: int = 8) -> list[dict]:
+    """Truy vấn trực tiếp chỉ mục tin tức tiếng Việt của Google News RSS."""
+    url = f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=vi&gl=VN&ceid=VN:vi"
     results = []
     try:
-        params = urllib.parse.urlencode({
-            "key": api_key,
-            "cx": cx,
-            "q": query.strip(),
-            "hl": "vi",
-            "gl": "vn",
-            "num": min(limit, 10),
-        })
-        url = f"https://www.googleapis.com/customsearch/v1?{params}"
-        with urllib.request.urlopen(url, timeout=4.5) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        for item in payload.get("items", []):
-            title = _clean_html(item.get("title", ""))
-            link = (item.get("link") or "").strip()
-            snippet = _clean_html(item.get("snippet", ""))
+        resp = requests.get(url, headers=_HTTP_HEADERS, timeout=4.5)
+        if resp.status_code != 200 or not resp.text:
+            return []
+        root = ET.fromstring(resp.content)
+        for item in root.findall("./channel/item")[:max_items]:
+            raw_title = _clean_html(item.findtext("title", ""))
+            link = (item.findtext("link", "") or "").strip()
+            desc = _clean_html(item.findtext("description", ""))
+            source_el = item.find("source")
+            source_name = source_el.text.strip() if source_el is not None and source_el.text else ""
+
+            if source_name and raw_title.endswith(f" - {source_name}"):
+                title = raw_title[: -(len(source_name) + 3)].strip()
+            elif " - " in raw_title:
+                title, fallback_src = raw_title.rsplit(" - ", 1)
+                title, source_name = title.strip(), source_name or fallback_src.strip()
+            else:
+                title = raw_title
+
+            if _strip_accents(desc).startswith(_strip_accents(title)[:40]) and len(desc) <= len(title) + 35:
+                desc = ""
+
             if title and link:
                 results.append({
                     "title": title,
                     "href": link,
-                    "body": snippet[:220],
-                    "source": _sanitize_source_label("", link),
+                    "body": desc,
+                    "source": _extract_source_name(link, fallback=source_name),
                 })
     except Exception:
-        pass
+        return []
     return results
 
 
-def _fetch_google_web_direct(query: str, limit: int = 8) -> list[dict]:
-    """Truy vấn ngầm trang tìm kiếm Google lấy link báo chí trực tiếp (tự bỏ qua nếu bị giới hạn IP)."""
+def _search_duckduckgo(query: str, max_items: int = 8) -> list[dict]:
+    """Truy vấn toàn văn trang web qua DuckDuckGo để lấy trích đoạn nằm giữa bài báo."""
+    if DDGS is None:
+        return []
     results = []
-    if not query.strip():
-        return results
     try:
-        params = urllib.parse.urlencode({
-            "q": query.strip(),
-            "hl": "vi",
-            "gl": "vn",
-            "num": min(limit + 2, 10),
-            "gbv": "1",
-        })
-        url = f"https://www.google.com/search?{params}"
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=3.5) as resp:
-            page_html = resp.read(250000).decode("utf-8", errors="ignore")
-
-        # Trích xuất link bài báo trực tiếp dạng /url?q=https://...
-        matches = re.findall(
-            r'<a[^>]+href="/url\?q=(https?://[^"&]+)[^"]*"[^>]*>(.*?)</a>',
-            page_html,
-            flags=re.IGNORECASE | re.DOTALL,
-        )
-        for raw_href, raw_inner in matches:
-            href = urllib.parse.unquote(raw_href).strip()
-            if not _is_direct_publisher_url(href):
-                continue
-            title = _clean_html(raw_inner)
-            if len(title) < 15:
-                continue
-            results.append({
-                "title": title[:160],
-                "href": href,
-                "body": "",
-                "source": _sanitize_source_label("", href),
-            })
-            if len(results) >= limit:
-                break
-    except Exception:
-        pass
-    return results
-
-
-def _fetch_google_news_index(query: str, limit: int = 10) -> list[dict]:
-    """Truy xuất chỉ mục tin tức báo chí tiếng Việt của Google (ổn định cao trên máy chủ đám mây)."""
-    results = []
-    if not query.strip():
-        return results
-    encoded_q = urllib.parse.quote(query.strip())
-    url = f"https://news.google.com/rss/search?q={encoded_q}&hl=vi&gl=VN&ceid=VN:vi"
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-        )
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
-            xml_data = resp.read()
-        root = ET.fromstring(xml_data)
-        for item in root.findall(".//item")[:limit]:
-            raw_title = _clean_html(item.findtext("title", ""))
-            link = (item.findtext("link", "") or "").strip()
-            source_el = item.find("source")
-            pub_url = source_el.attrib.get("url", "") if source_el is not None else ""
-            raw_source = source_el.text.strip() if source_el is not None and source_el.text else ""
-
-            if " - " in raw_title:
-                parts = raw_title.rsplit(" - ", 1)
-                if len(parts[1]) <= 40:
-                    raw_title = parts[0].strip()
-                    if not raw_source:
-                        raw_source = parts[1].strip()
-
-            source_label = _sanitize_source_label(raw_source, pub_url)
-            desc = _clean_html(item.findtext("description", ""))
-            body = "" if _norm(desc).startswith(_norm(raw_title)[:28]) else desc[:220]
-            if raw_title and link:
-                results.append({
-                    "title": raw_title,
-                    "href": link,
-                    "body": body,
-                    "source": source_label,
-                })
-    except Exception:
-        pass
-    return results
-
-
-def _fetch_direct_news_feed(query: str, limit: int = 8) -> list[dict]:
-    """Nguồn tin tức dự phòng trả về thẳng đường dẫn báo gốc tiếng Việt."""
-    results = []
-    if not query.strip():
-        return results
-    encoded_q = urllib.parse.quote(query.strip())
-    url = f"https://www.bing.com/news/search?q={encoded_q}&format=rss&mkt=vi-VN"
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-        )
-        with urllib.request.urlopen(req, timeout=4.5) as resp:
-            xml_data = resp.read()
-        root = ET.fromstring(xml_data)
-        for item in root.findall(".//item")[:limit]:
-            title = _clean_html(item.findtext("title", ""))
-            raw_link = (item.findtext("link", "") or "").strip()
-            desc = _clean_html(item.findtext("description", ""))
-            # Giải mã link báo gốc trực tiếp từ tham số url=
-            parsed_qs = urllib.parse.parse_qs(urllib.parse.urlparse(raw_link).query)
-            direct_link = parsed_qs.get("url", [raw_link])[0]
-            if title and direct_link and _is_direct_publisher_url(direct_link):
+        with DDGS(timeout=5) as ddgs:
+            items = list(ddgs.text(query, region="vn-vi", max_results=max_items) or [])
+        for it in items:
+            title = _clean_html(it.get("title", ""))
+            href = (it.get("href") or it.get("link") or "").strip()
+            body = _clean_html(it.get("body") or it.get("snippet") or "")
+            if title and href:
                 results.append({
                     "title": title,
-                    "href": direct_link,
-                    "body": desc[:220],
-                    "source": _sanitize_source_label("", direct_link),
+                    "href": href,
+                    "body": body,
+                    "source": _extract_source_name(href),
                 })
     except Exception:
-        pass
+        return []
     return results
 
 
-def _fetch_ddg_backup(query: str, limit: int = 6) -> list[dict]:
-    """Công cụ dự phòng bổ sung link báo trực tiếp."""
-    results = []
+def _run_plan_task(task: dict, engine: str, per_query: int) -> tuple[dict, list[dict]]:
+    if engine == "google_news":
+        return task, _search_google_news_rss(task["query"], max_items=per_query)
+    return task, _search_duckduckgo(task["query"], max_items=per_query)
+
+
+# =============================================================================
+# 5. HỢP NHẤT, KHỬ TRÙNG LẶP & XẾP HẠNG BÀI BÁO LIÊN QUAN
+# =============================================================================
+def _title_jaccard(a: str, b: str) -> float:
+    wa, wb = set(_norm_tokens(a)), set(_norm_tokens(b))
+    return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
+
+
+def _normalize_url_key(url: str) -> str:
     try:
-        from duckduckgo_search import DDGS
-
-        with DDGS() as ddgs:
-            for item in ddgs.text(query, region="vn-vi", max_results=limit) or []:
-                title = (item.get("title") or "").strip()
-                href = (item.get("href") or "").strip()
-                body = (item.get("body") or "").strip()
-                if title and href and _is_direct_publisher_url(href):
-                    results.append({
-                        "title": title,
-                        "href": href,
-                        "body": body[:220],
-                        "source": _sanitize_source_label("", href),
-                    })
+        p = urlparse(url)
+        return f"{p.netloc.lower().removeprefix('www.')}{p.path.rstrip('/').lower()}"
     except Exception:
-        pass
-    return results
-
-
-def _match_keyword_in_text(kw: str, norm_text: str, text_tokens: set[str]) -> bool:
-    kw_norm = _norm(kw)
-    if not kw_norm:
-        return False
-
-    # Với từ khóa kiểu "tỉ số 7-4", kiểm tra luôn phần "7 4"
-    kw_core = re.sub(r"^(?:ty|ti)\s+so\s+", "", kw_norm)
-    if re.search(rf"(?<!\w){re.escape(kw_core)}(?!\w)", norm_text):
-        return True
-
-    kw_words = [w for w in kw_core.split() if len(w) >= 2]
-    if len(kw_words) >= 2:
-        hit = sum(1 for w in kw_words if w in text_tokens)
-        threshold = 0.65 if len(kw_words) >= 3 else 0.99
-        if hit / len(kw_words) >= threshold:
-            return True
-
-    return False
-
-
-def _is_trusted_source(source_label: str, href: str) -> bool:
-    dom = urllib.parse.urlparse(href).netloc.lower().replace("www.", "") if href else ""
-    if any(k in dom for k in TRUSTED_VN_NEWS_DOMAINS):
-        return True
-    s_norm = _norm(source_label)
-    return any(_norm(v) in s_norm or s_norm in _norm(v) for v in TRUSTED_VN_NEWS_DOMAINS.values())
+        return url.strip().lower()
 
 
 def search_related_articles(
@@ -294,149 +382,122 @@ def search_related_articles(
     num_keywords: int = 6,
     max_results: int = 8,
     title_hint: str = "",
-    direct_source: dict = None,
+    direct_source: dict | None = None,
 ) -> tuple[list[str], list[dict]]:
     """
-    Tìm kiếm bài báo liên quan qua chỉ mục tin tức tổng hợp (chạy ngầm, không lộ tên công cụ tìm kiếm)
-    và xếp hạng theo độ khớp từ khóa từ cao xuống thấp.
+    Tìm kiếm đa tầng song song (Google News RSS + DuckDuckGo Web):
+    - Tách nhiều truy vấn nhỏ theo thực thể VĐV + giải đấu để 1 từ nhiễu không làm chết tìm kiếm.
+    - Hợp nhất kết quả, giữ trích đoạn đầy đủ nhất và xếp hạng ưu tiên bài khớp nhiều từ khóa nhất.
     """
-    used_kws = [k.strip() for k in keywords if k and k.strip()][:num_keywords]
-    if not used_kws and not title_hint:
+    selected_kws = [_sanitize_keyword(k) for k in (keywords or [])[:num_keywords] if str(k).strip()]
+    if not selected_kws and not title_hint:
         return [], []
 
-    # Tách từ khóa lõi (VĐV, giải đấu, môn, kết quả) khỏi từ khóa chi tiết hẹp (tỉ số, ngày ngắn)
-    core_kws = [k for k in used_kws if not _DETAIL_ONLY_RE.match(k)]
-    if not core_kws:
-        core_kws = list(used_kws)
+    plan = _build_search_plan(selected_kws, title_hint=title_hint)
+    per_query = max(6, min(10, max_results))
 
-    # Xây dựng các truy vấn bổ trợ từ đặc hiệu đến mở rộng
-    queries = []
-    if title_hint and len(title_hint.strip()) >= 16:
-        queries.append(title_hint.strip())
+    jobs = []
+    for idx, task in enumerate(plan):
+        jobs.append((task, "google_news"))
+        if idx < 3 and DDGS is not None:
+            jobs.append((task, "duckduckgo"))
 
-    if len(core_kws) >= 3:
-        queries.append(" ".join(core_kws[:3]))
-        queries.append(f"{core_kws[0]} {core_kws[1]}")
-        queries.append(f"{core_kws[0]} {core_kws[2]}")
-        queries.append(f"{core_kws[1]} {core_kws[2]}")
-    elif len(core_kws) == 2:
-        queries.append(f"{core_kws[0]} {core_kws[1]}")
-        queries.append(f"{core_kws[0]} {core_kws[1]} thể thao")
-    elif len(core_kws) == 1:
-        queries.append(f"{core_kws[0]} thể thao")
+    raw_batches = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(jobs)))) as executor:
+        futures = [executor.submit(_run_plan_task, task, eng, per_query) for task, eng in jobs]
+        for fut in as_completed(futures):
+            try:
+                raw_batches.append(fut.result())
+            except Exception:
+                continue
 
-    if len(core_kws) >= 4:
-        queries.append(f"{core_kws[0]} {core_kws[3]}")
+    merged: list[dict] = []
 
-    # Truy vấn mở rộng cho 2 thực thể mạnh nhất phòng trường hợp 1 từ khóa bị lệch dấu OCR
-    for kw in core_kws[:2]:
-        if len(kw.split()) >= 2:
-            queries.append(f"{kw} thể thao")
-
-    unique_queries = list(dict.fromkeys(q.strip() for q in queries if q.strip()))[:6]
-
-    raw_items = []
-
-    if direct_source and direct_source.get("valid") and direct_source.get("url"):
-        raw_items.append({
-            "title": direct_source.get("fetched_title") or title_hint or "Bài báo gốc từ hình ảnh",
-            "href": direct_source["url"],
-            "body": direct_source.get("fetched_desc", ""),
-            "source": _sanitize_source_label("Nguồn gốc trong ảnh", direct_source["url"]),
+    if isinstance(direct_source, dict) and direct_source.get("href"):
+        merged.append({
+            "title": _clean_html(direct_source.get("title") or title_hint or "Bài báo gốc từ ảnh"),
+            "href": direct_source["href"],
+            "body": _clean_html(direct_source.get("body", "")),
+            "source": _extract_source_name(direct_source["href"], direct_source.get("source", "")),
+            "url_key": _normalize_url_key(direct_source["href"]),
+            "query_hits": set(selected_kws[:2]),
+            "rrf_score": 2.0,
             "is_direct": True,
         })
 
-    # Chạy song song: chỉ mục Google News + Google Web + Nguồn báo trực tiếp
-    tasks = []
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        for idx, q in enumerate(unique_queries):
-            tasks.append(ex.submit(_fetch_google_news_index, q, 10))
-            if idx < 2:
-                tasks.append(ex.submit(_fetch_direct_news_feed, q, 8))
-            if idx == 0:
-                tasks.append(ex.submit(_fetch_google_cse_api, q, 8))
-                tasks.append(ex.submit(_fetch_google_web_direct, q, 6))
+    for task, items in raw_batches:
+        verified_by_exact_query = set(task["intent_kws"]) if task.get("exact_entity") else set()
+        for rank, item in enumerate(items, start=1):
+            ukey = _normalize_url_key(item["href"])
+            rrf_gain = task["weight"] / (20.0 + rank)
 
-        for fut in as_completed(tasks):
-            try:
-                raw_items.extend(fut.result())
-            except Exception:
-                pass
+            existing = next(
+                (m for m in merged if m["url_key"] == ukey or _title_jaccard(m["title"], item["title"]) >= 0.72),
+                None,
+            )
+            if existing is None:
+                merged.append({
+                    "title": item["title"],
+                    "href": item["href"],
+                    "body": item["body"],
+                    "source": item["source"],
+                    "url_key": ukey,
+                    "query_hits": set(verified_by_exact_query),
+                    "rrf_score": rrf_gain,
+                    "is_direct": False,
+                })
+            else:
+                existing["rrf_score"] += rrf_gain
+                existing["query_hits"].update(verified_by_exact_query)
+                if "news.google.com" in existing["href"] and "news.google.com" not in item["href"]:
+                    existing["href"], existing["url_key"], existing["source"] = item["href"], ukey, item["source"]
+                if len(item["body"]) > len(existing["body"]):
+                    existing["body"] = item["body"]
 
-    # Bổ sung DuckDuckGo nếu số lượng bài còn ít
-    if len(raw_items) < max_results and unique_queries:
-        raw_items.extend(_fetch_ddg_backup(unique_queries[0], limit=6))
+    total_kws = len(selected_kws)
+    scored_results = []
 
-    # Gộp trùng theo tiêu đề chuẩn hóa — luôn ưu tiên giữ link báo gốc trực tiếp
-    merged_by_title = {}
-    for item in raw_items:
-        t_norm = _norm(item.get("title", ""))
-        if not t_norm or len(t_norm) < 10:
+    for m in merged:
+        slug_text = re.sub(r"[-_/]+", " ", urlparse(m["href"]).path)
+        combined = f"{m['title']} {m['body']} {slug_text}"
+        norm_combined = _strip_accents(combined)
+        combined_tokens = set(_norm_tokens(combined))
+
+        matched_kws, text_match_count = [], 0
+        for kw in selected_kws:
+            if _keyword_matches_text(kw, norm_combined, combined_tokens):
+                matched_kws.append(kw)
+                text_match_count += 1
+
+        if text_match_count >= 1:
+            for kw in selected_kws:
+                if kw not in matched_kws and kw in m["query_hits"]:
+                    matched_kws.append(kw)
+
+        if not matched_kws and not m["is_direct"]:
             continue
-        existing = merged_by_title.get(t_norm)
-        if existing is None:
-            merged_by_title[t_norm] = item
-        else:
-            # Ưu tiên giữ bản có is_direct hoặc link báo gốc trực tiếp
-            if item.get("is_direct"):
-                merged_by_title[t_norm] = item
-            elif not existing.get("is_direct") and _is_direct_publisher_url(item.get("href", "")) and not _is_direct_publisher_url(existing.get("href", "")):
-                merged_by_title[t_norm] = item
 
-    title_hint_tokens = {w for w in _norm(title_hint).split() if len(w) >= 2} if title_hint else set()
-    all_kw_tokens = {w for kw in used_kws for w in _norm(kw).split() if len(w) >= 2}
-    ranked = []
+        person_bonus = sum(1 for k in matched_kws if _is_person_entity(k)) * 0.45
+        direct_bonus = 10.0 if m["is_direct"] else 0.0
+        final_score = (len(matched_kws) * 2.0) + (text_match_count * 0.6) + person_bonus + m["rrf_score"] + direct_bonus
 
-    for t_norm, item in merged_by_title.items():
-        body = item.get("body", "")
-        full_norm = f"{t_norm} {_norm(body)}"
-        full_tokens = set(full_norm.split())
-        title_tokens = set(t_norm.split())
-
-        if item.get("is_direct"):
-            matched = list(used_kws)
-            title_hits = len(used_kws)
-        else:
-            matched = [kw for kw in used_kws if _match_keyword_in_text(kw, full_norm, full_tokens)]
-            title_hits = sum(1 for kw in used_kws if _match_keyword_in_text(kw, t_norm, title_tokens))
-
-        hint_overlap = len(title_tokens & title_hint_tokens) if title_hint_tokens else 0
-        token_overlap = len(full_tokens & all_kw_tokens)
-        is_trusted = 1 if _is_trusted_source(item.get("source", ""), item.get("href", "")) else 0
-        is_direct_url = 1 if _is_direct_publisher_url(item.get("href", "")) else 0
-
-        ranked.append({
-            "title": item["title"],
-            "href": item["href"],
-            "body": body,
-            "source": _sanitize_source_label(item.get("source", ""), item.get("href", "")),
-            "matched_keywords": matched,
-            "match_count": len(matched),
-            "total_keywords": len(used_kws),
-            "_score": (
-                1 if item.get("is_direct") else 0,
-                len(matched),
-                title_hits,
-                token_overlap,
-                hint_overlap,
-                is_trusted,
-                is_direct_url,
-            ),
+        scored_results.append({
+            "title": m["title"],
+            "href": m["href"],
+            "body": m["body"],
+            "source": m["source"],
+            "matched_keywords": matched_kws,
+            "match_count": len(matched_kws),
+            "total_keywords": total_kws,
+            "_score": final_score,
         })
 
-    ranked.sort(key=lambda x: x["_score"], reverse=True)
+    scored_results.sort(key=lambda x: (x["match_count"], x["_score"]), reverse=True)
 
-    # Phân tầng chất lượng: ưu tiên bài khớp >= 2 từ khóa, fallback >= 1, cuối cùng lấy theo token_overlap
-    tier2 = [r for r in ranked if r["match_count"] >= 2 or r["_score"][0] == 1]
-    tier1 = [r for r in ranked if r["match_count"] >= 1 or r["_score"][3] >= 3]
-    if len(tier2) >= 3:
-        final_list = tier2
-    elif tier1:
-        final_list = tier1
-    else:
-        final_list = [r for r in ranked if r["_score"][3] >= 2]
-
+    # Ưu tiên giữ các bài khớp >= 2 từ khóa khi đã đủ số lượng, tránh bài lạc đề khớp 1 từ chung chung
+    strong = [r for r in scored_results if r["match_count"] >= 2]
+    final_list = (strong if len(strong) >= min(4, max_results) else scored_results)[:max_results]
     for r in final_list:
         r.pop("_score", None)
 
-    return used_kws, final_list[:max_results]
+    return selected_kws, final_list
