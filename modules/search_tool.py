@@ -379,8 +379,8 @@ def _normalize_url_key(url: str) -> str:
 
 def search_related_articles(
     keywords: list[str],
-    num_keywords: int = 6,
-    max_results: int = 8,
+    num_keywords: int = 5,
+    max_results: int = 12,
     title_hint: str = "",
     direct_source: dict | None = None,
 ) -> tuple[list[str], list[dict]]:
