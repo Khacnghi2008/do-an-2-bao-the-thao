@@ -6,7 +6,7 @@ from modules.ocr_tools import auto_correct_image, ocr_easyocr
 from modules.keyword_tools import (
     parse_article_structure,
     extract_keyword_groups,
-    extract_keywords_keybert,
+    extract_keywords_yake,
 )
 from modules.text_postprocess import (
     clean_ocr_raw_text,
@@ -25,7 +25,6 @@ st.caption("Đồ án 2 - Nhập môn Công nghệ Thông tin | Luồng xử lý
 def warmup_models():
     from modules.ocr_tools import get_easyocr_reader
     get_easyocr_reader()
-    extract_keywords_keybert("bóng đá việt nam", top_n=1)
     return True
 
 
@@ -33,7 +32,7 @@ warmup_models()
 
 
 @st.cache_data(show_spinner=False)
-def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v3") -> dict:
+def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v5") -> dict:
     """Chạy ngầm hiệu chỉnh ảnh, OCR, làm sạch header in ấn và mở rộng tên riêng cho từ khóa."""
     with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
         tmp.write(img_bytes)
@@ -56,9 +55,8 @@ def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v3") -> di
         parsed["noise_lines"] = existing_noise
 
         # Bước 2: Rút từ khóa (lấy dư top_n=10 để sau khi khử trùng lặp mảnh cắt cụt vẫn đủ từ khóa chất lượng)
-        raw_keywords = extract_keywords_keybert(cleaned_text, top_n=10, parsed=parsed)
+        raw_keywords = extract_keywords_yake(cleaned_text, top_n=10, parsed=parsed)
         raw_groups = extract_keyword_groups(cleaned_text, parsed=parsed)
-
         # Bước 3: Tự động mở rộng tên riêng 4+ chữ bị cắt cụt và loại bỏ từ khóa mảnh/lỗi OCR bị bao hàm
         ref_source = (parsed.get("clean_body") or cleaned_text).strip()
         keywords = refine_keywords(raw_keywords, ref_source)
@@ -109,7 +107,7 @@ if uploaded_file is not None:
 
     with col2:
         with st.spinner("Đang nhận dạng văn bản và phân tích bài báo..."):
-            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v3")
+            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v5")
 
         raw_text = data["raw_text"]
         st.subheader("2. Văn bản trích xuất")

@@ -65,14 +65,14 @@ File `data/ground_truth.csv` (lưu chuẩn UTF-8) chứa 4 cột: `image_name`, 
 
 | Tiêu chí | Trọng số | Tesseract OCR | EasyOCR | Công cụ tốt hơn |
 | :--- | :-: | :-: | :-: | :--- |
-| Góc chụp (`goc_chup`) | 0.20 | 71.11% | **74.64%** | EasyOCR |
-| Nền ảnh (`nen_anh`) | 0.20 | 62.85% | **74.12%** | EasyOCR |
-| Thông tin nhiễu (`nhieu`) | 0.20 | 56.94% | **62.18%** | EasyOCR |
-| Phông chữ (`phong_chu`) | 0.20 | 65.76% | **72.07%** | EasyOCR |
-| Số lượng chữ (`so_luong_chu`) | 0.20 | 79.00% | **79.04%** | EasyOCR |
-| **Điểm tổng hợp có trọng số** | **1.00** | **67.13%** | **72.41%** | **EasyOCR (+5.28%)** |
+| Góc chụp (`goc_chup`) | 0.20 | 70.75% | **75.56%** | EasyOCR |
+| Nền ảnh (`nen_anh`) | 0.20 | 62.84% | **73.23%** | EasyOCR |
+| Thông tin nhiễu (`nhieu`) | 0.20 | 61.17% | **68.19%** | EasyOCR |
+| Phông chữ (`phong_chu`) | 0.20 | 67.22% | **70.98%** | EasyOCR |
+| Số lượng chữ (`so_luong_chu`) | 0.20 | 78.01% | **79.06%** | EasyOCR |
+| **Điểm tổng hợp có trọng số** | **1.00** | **68.00%** | **73.40%** | **EasyOCR (+5.40%)** |
 
-- **Kết luận chọn công cụ OCR:** Chọn **EasyOCR** để tích hợp vào ứng dụng web vì vượt trội trên cả 5/5 tiêu chí, đặc biệt cách biệt lớn ở các ảnh nền phức tạp (`+11.27%`), phông chữ nghiêng/khó (`+6.31%`) và ảnh nhiễu (`+5.24%`).
+- **Kết luận chọn công cụ OCR:** Chọn **EasyOCR** để tích hợp vào ứng dụng web vì vượt trội trên cả 5/5 tiêu chí, đặc biệt cách biệt lớn ở các ảnh nền phức tạp (`+10.39%`), ảnh nhiễu (`+7.02%`) và góc chụp nghiêng (`+4.81%`).
 
 ---
 
@@ -88,17 +88,14 @@ File `data/ground_truth.csv` (lưu chuẩn UTF-8) chứa 4 cột: `image_name`, 
 
 | Tiêu chí | Trọng số | YAKE! | KeyBERT | Công cụ tốt hơn |
 | :--- | :-: | :-: | :-: | :--- |
-| Góc chụp (`goc_chup`) | 0.20 | 80.00% | 80.00% | Hòa |
+| Góc chụp (`goc_chup`) | 0.20 | **85.71%** | 82.86% | YAKE! |
 | Nền ảnh (`nen_anh`) | 0.20 | 76.00% | 76.00% | Hòa |
-| Thông tin nhiễu (`nhieu`) | 0.20 | 60.00% | **63.33%** | KeyBERT |
-| Phông chữ (`phong_chu`) | 0.20 | 93.33% | 93.33% | Hòa |
-| Số lượng chữ (`so_luong_chu`) | 0.20 | 50.00% | 50.00% | Hòa |
-| **Điểm tổng hợp có trọng số** | **1.00** | **71.87%** | **72.53%** | **KeyBERT (+0.66%)** |
+| Thông tin nhiễu (`nhieu`) | 0.20 | **60.00%** | 56.67% | YAKE! |
+| Phông chữ (`phong_chu`) | 0.20 | 96.67% | 96.67% | Hòa |
+| Số lượng chữ (`so_luong_chu`) | 0.20 | 53.33% | 53.33% | Hòa |
+| **Điểm tổng hợp có trọng số** | **1.00** | **74.34%** | **73.10%** | **YAKE! (+1.24%)** |
 
-- **Kết luận chọn công cụ Từ khóa:** Chọn **KeyBERT** (dùng mô hình đa ngôn ngữ `paraphrase-multilingual-MiniLM-L12-v2` kết hợp `use_mmr=True` để đa dạng hóa từ khóa) vì đạt điểm tổng hợp cao hơn và xử lý văn bản bị nhiễu OCR ổn định hơn nhờ hiểu ngữ nghĩa thay vì chỉ đếm tần suất bề mặt.
-
----
-
+- **Kết luận chọn công cụ Từ khóa:** Chọn **YAKE!** để tích hợp vào ứng dụng web vì đạt điểm tổng hợp cao hơn (`+1.24%`), vượt trội ở tiêu chí góc chụp và nhiễu, đồng thời chạy rất nhẹ trên CPU (không cần nạp mô hình ngôn ngữ lớn vào RAM như KeyBERT).
 ## 4. Kiến trúc chi tiết 3 bước xử lý trong hệ thống
 
 ### Bước 1: Tiền xử lý hình học (chạy ngầm) & Nhận dạng văn bản (`modules/ocr_tools.py`)
