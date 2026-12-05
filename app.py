@@ -8,7 +8,7 @@ import streamlit as st
 
 warnings.filterwarnings("ignore", message=".*pin_memory.*")
 
-from modules.ocr_tools import auto_correct_image, get_easyocr_reader, ocr_easyocr
+from modules.ocr_tools import auto_correct_image, get_easyocr_reader, ocr_easyocr_with_title
 from modules.keyword_tools import (
     parse_article_structure,
     extract_keyword_groups,
@@ -87,9 +87,20 @@ def select_priority_keywords(keywords: list[str], kw_groups: dict, top_n: int = 
     """
     selected: list[str] = []
 
-    def _try_add(item: str) -> bool:
+    def _try_add(item: str, allow_upgrade: bool = True) -> bool:
         val = " ".join(str(item or "").split()).strip()
-        if not val or _is_duplicate_kw(val, selected):
+        if not val:
+            return False
+        nv = _norm_kw_key(val)
+        if allow_upgrade and len(nv.split()) <= 8:
+            # Nếu cụm mới đầy đủ hơn và bao trọn 1 cụm ngắn đã chọn (vd: 'Liên đoàn bóng đá Bồ Đào Nha' bao 'Bồ Đào Nha') -> nâng cấp thay thế
+            for i, ex in enumerate(selected):
+                ne = _norm_kw_key(ex)
+                if ne and nv != ne and re.search(rf"(?<!\w){re.escape(ne)}(?!\w)", nv):
+                    if len(nv.split()) > len(ne.split()):
+                        selected[i] = val
+                        return True
+        if _is_duplicate_kw(val, selected):
             return False
         selected.append(val)
         return True
@@ -109,7 +120,7 @@ def select_priority_keywords(keywords: list[str], kw_groups: dict, top_n: int = 
             if _try_add(x):
                 break
 
-    for key in ("scores", "results"):
+    for key in ("results", "scores"):
         if any(_try_add(x) for x in _get(key)):
             break
 
@@ -124,7 +135,7 @@ def select_priority_keywords(keywords: list[str], kw_groups: dict, top_n: int = 
     for kw in (keywords or []):
         if len(selected) >= top_n:
             break
-        _try_add(kw)
+        _try_add(kw, allow_upgrade=False)
 
     return selected[:top_n]
 
@@ -137,15 +148,19 @@ def warmup_models() -> bool:
 
 
 @st.cache_data(show_spinner=False)
-def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v6") -> dict:
+def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v9") -> dict:
     """Xử lý trọn gói ảnh đầu vào: hiệu chỉnh ngầm -> OCR -> lọc nhiễu -> chọn 5 từ khóa ưu tiên."""
     with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
         tmp.write(img_bytes)
         tmp_path = tmp.name
 
     try:
-        corrected_bgr, _, _ = auto_correct_image(tmp_path)
-        raw_text = ocr_easyocr(tmp_path, precorrected_bgr=corrected_bgr)
+        corrected_bgr, _, corr_notes = auto_correct_image(tmp_path)
+        raw_text, visual_title = ocr_easyocr_with_title(
+            tmp_path,
+            precorrected_bgr=corrected_bgr,
+            was_transformed=bool(corr_notes),
+        )
         if not raw_text.strip():
             return {"raw_text": "", "parsed": None, "keywords": [], "kw_groups": {}}
 
@@ -154,6 +169,20 @@ def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v6") -> di
         parsed["noise_lines"] = header_noise + [
             nl for nl in (parsed.get("noise_lines") or []) if nl not in header_noise
         ]
+
+        # Truyền ngầm tiêu đề lớn từ OCR (bbox) sang tìm kiếm, không đưa vào danh sách từ khóa hiển thị
+        if visual_title:
+            vt_clean, _ = clean_ocr_raw_text(visual_title)
+            vt_clean = " ".join(vt_clean.split()).strip(" -–—|:;,")
+            cur_title = (parsed.get("detected_title") or "").strip()
+            cur_is_body_lead = bool(
+                re.match(r"^(?:Ngày|Sang|Tới|Ở|Trong|Theo|Tại)\b", cur_title, re.IGNORECASE)
+                or len(cur_title.split()) > 16
+            )
+            if len(vt_clean.split()) >= 3 and (
+                not cur_title or cur_is_body_lead or len(vt_clean.split()) >= len(cur_title.split())
+            ):
+                parsed["detected_title"] = vt_clean
 
         raw_keywords = extract_keywords_yake(cleaned_text, top_n=10, parsed=parsed)
         raw_groups = extract_keyword_groups(cleaned_text, parsed=parsed)
@@ -251,7 +280,7 @@ if uploaded_file is not None:
 
     with col2:
         with st.spinner("Đang nhận dạng văn bản và phân tích bài báo..."):
-            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v6")
+            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v9")
 
         raw_text = data["raw_text"]
         st.subheader("2. Văn bản trích xuất")

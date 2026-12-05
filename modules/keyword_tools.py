@@ -79,7 +79,7 @@ BOUNDARY_STOPWORDS = {
     "đối", "thủ", "chính", "phần", "thưởng", "quả", "giới", "hàng", "top",
     "gồm", "đề", "cập", "phạt", "khiến", "giải", "lâu", "gow", "nit", "ngw",
     "ae", "cá", "nhân", "môn", "hạng", "thương", "tích", "ếch", "bướm", "phụ",
-    "any", "set", "pit", "ares", "toma", "nhận", "bước"
+    "any", "set", "pit", "ares", "toma", "nhận", "bước","cuốn", "hút", "luubai", "qdnd", "gdtd", "chia", "sẻ",
 }
 
 VIETNAMESE_STOPWORDS = list(BOUNDARY_STOPWORDS)
@@ -115,13 +115,26 @@ SPORTS_DOMAIN_ANCHORS = {
     "cup", "league", "games", "para", "asean", "avc", "nations", "premier",
     "vo", "dich", "chung", "ket", "ban", "vong", "bang", "hcv",
     "hcb", "hcd", "huy", "chuong", "hlv", "tuyen", "kinh", "ngu",
-    "billiards", "cam", "hon", "hop", "tiep", "suc", "cau", "long",
-    "quan", "vot", "dien", "kazakhstan", "ronaldo", "bo", "dao", "nha",
-    "campuchia", "florida", "thang", "thua", "that", "bai", "ty", "ti",
-    "so", "dang", "quang", "phuc", "thu", "a", "quan", "tay", "co",
-    "nam", "ngay", "hang", "ba", "chau"
+    "billiards", "snooker", "carom", "cam", "hon", "hop", "tiep", "suc",
+    "cau", "long", "quan", "vot", "dien", "kazakhstan", "ronaldo",
+    "bo", "dao", "nha", "campuchia", "florida", "thang", "thua", "that",
+    "bai", "ty", "ti", "so", "dang", "quang", "phuc", "thu", "a", "quan",
+    "tay", "co", "nam", "ngay", "hang", "ba", "chau",
+    "pencak", "silat", "karate", "taekwondo", "judo", "vovinam", "wushu",
+    "boxing", "quyen", "anh", "dau", "kiem", "cung", "duc", "dung", "cu",
+    "dai", "hoi", "toan", "quoc", "v-league", "j-league", "clb",
+    "nguoc", "dong", "loai", "buoc", "tu", "ap", "dao", "chan", "thuong", "ran", "xuong",
 }
 
+# Các từ đơn chung chung KHÔNG được phép đứng một mình làm từ khóa (tránh ra 'chuyển', 'Bóng'...)
+GENERIC_SINGLE_WORDS_NORM = {
+    "chuyen", "bong", "vo", "dich", "dau", "nam", "nu", "ngay", "thang",
+    "ban", "vong", "bang", "so", "ti", "ty", "tay", "co", "thu", "hang",
+    "ba", "chau", "mon", "hoi", "dai", "toan", "quoc", "tu", "ket", "ap",
+    "dao", "nguoc", "dong", "loai", "buoc", "chan", "thuong", "ran", "xuong",
+    "giai", "doi", "tuyen", "clb", "tran", "san", "tin", "su", "kien",
+    "anh", "duc", "dung", "cu", "cung", "quyen", "kiem", "phuc", "dang",
+}
 VN_SURNAMES_NORM = {
     "nguyen", "tran", "le", "pham", "hoang", "huynh", "phan", "vu", "vo",
     "dang", "bui", "do", "ho", "ngo", "duong", "ly", "trinh", "dao", "dinh",
@@ -291,7 +304,10 @@ NON_ATHLETE_PROPER_NORMS = {
     "co chop", "viet", "kim anh", "h long", "thu hai", "thu ba", "thu tu",
     "thu nam", "thu sau", "thu bay", "chu nhat", "btc", "ban to chuc",
     "usd", "euro", "chung ta", "the nhung", "tuy nhien", "sang set", "toi set",
-    "dau bang", "nhi bang"
+    "dau bang", "nhi bang","tphcm", "nha thi dau nguyen du", "nguyen du", "san binh duong", "binh duong",
+    "nhu yen", "qdnd", "gdtd", "vpf", "luubai", "chia se", "trang chu",
+    "su kien", "tin the thao", "the thao", "the thao hoc duong",
+    "xuan nham dan", "mua xuan", "ket qua tran dau","ban nghiep", "ban nghiep du",
 }
 
 STRICT_NON_NAME_START = {
@@ -325,10 +341,14 @@ ALLOWED_SPORTS_CODES = re.compile(
 )
 
 TOURNAMENT_PAT = re.compile(
-    r"\b(?:ASEAN\s+Para\s+Games|Para\s+Games|SEA\s+Games|AVC\s+Nations\s+Cup|AVC\s+Cup|"
-    r"Nations\s+League|Premier\s+League\s+Pool|Premier\s+League|Champions\s+League|"
-    r"Europa\s+League|World\s+Cup|AFF\s+Cup|ASEAN\s+Cup|Asian\s+Cup|V-League|La\s+Liga|"
-    r"Serie\s+A|Bundesliga|NBA|ATP|WTA|Olympic|ASIAD)(?:\s+20\d{2})?\b",
+    r"\b(?:ASEAN[ \t]+Para[ \t]+Games|Para[ \t]+Games|SEA[ \t]+Games|AVC[ \t]+Nations[ \t]+Cup|AVC[ \t]+Cup|"
+    r"Nations[ \t]+League|Premier[ \t]+League[ \t]+Pool|Premier[ \t]+League|Champions[ \t]+League|"
+    r"Europa[ \t]+League|(?:Billiards[ \t]+Carom(?:[ \t]+3[ \t]+băng)?[ \t]+)?World[ \t]+Cup(?:[ \t]+[A-Z][a-z]{3,})?|"
+    r"AFF[ \t]+Cup|ASEAN[ \t]+Cup|Asian[ \t]+Cup|"
+    r"V[\-.]?League|J[\-.]?League|La[ \t]+Liga|Serie[ \t]+A|Bundesliga|NBA|ATP|WTA|Olympic|ASIAD|"
+    r"Đ[aạ]i[ \t]+h[oộ]i[ \t]+Th[eể][ \t]+thao[ \t]+(?:to[aà]n[ \t]+qu[oố]c|Đông[ \t]+Nam[ \t]+Á|châu[ \t]+Á)|"
+    r"Gi[aả]i[ \t]+v[oô][ \t]+đ[iị]ch[ \t]+(?:qu[oố]c[ \t]+gia|Đông[ \t]+Nam[ \t]+Á|châu[ \t]+Á|th[eế][ \t]+gi[oớ]i))"
+    r"(?:[ \t]+20\d{2})?\b",
     re.IGNORECASE,
 )
 
@@ -413,17 +433,28 @@ def _is_corrupted_token(word: str) -> bool:
     if MIXED_CASE_RE.search(w):
         if w[0].islower() or len(w) <= 5:
             return True
+    # Cho phép từ viết HOA toàn bộ nếu là âm tiết tiếng Việt chuẩn (ĐẶNG, VĂN, LÂM, ĐẠI, HỘI...)
     if w.isupper() and len(w) >= 2:
-        return True
+        if not _is_valid_vn_syllable(w):
+            return True
     if re.search(rf"[{VN_UPPER}{VN_LOWER}]", w) and re.search(r"\d", w):
         return True
     if re.search(r"(.)\1\1", w.lower()):
         return True
+    no_acc = _remove_accents(w).lower()
+    if no_acc.isalpha():
+        if not re.search(r"[aeiouy]", no_acc):
+            return True
+        if re.search(r"[bcdfghjklmnpqrstvwxz]{4,}", no_acc):
+            return True
+        if re.search(r"(?:nb|bd|bp|dn|tn|kn|ln|mr|nl)$", no_acc):
+            return True
+        if re.match(r"^I[ir]", w) and no_acc not in {"iran", "iraq"}:
+            return True
     if VN_ACCENTED_RE.search(w):
         if not _is_valid_vn_syllable(w):
             return True
     return False
-
 
 def _segment_junk_ratio(segment: str) -> float:
     tokens = segment.split()
@@ -463,6 +494,9 @@ def _normalize_ocr_sports_text(text: str) -> str:
     text = re.sub(r"\bkinh\s+ngư\b", "kình ngư", text, flags=re.IGNORECASE)
     text = re.sub(r"\bgianh\s+(?=đến|\d|HCV|HCB|HCĐ|chiến|ngôi|hạng|chức)", "giành ", text, flags=re.IGNORECASE)
     text = re.sub(r"\bđông\s+đội\b", "đồng đội", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\b(HLV|CLB|VĐV)(?=[{VN_UPPER}])", r"\1 ", text)
+    text = re.sub(r"\bJ\.League\b", "J-League", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bV\.League\b", "V-League", text, flags=re.IGNORECASE)
     return text
 
 
@@ -660,8 +694,14 @@ def _strip_dangling_boundary_words(phrase: str, allow_leading_actions: bool = Fa
     p_norm = _remove_accents(" ".join(words)).lower()
     keep_lead = (
         allow_leading_actions
-        or words[0].upper() == "HLV"
-        or bool(re.match(r"^(?:ti\s+so|ty\s+so|ngay|thang|nam|thang\s+\d|thua\s+\d|cam\s+thi\s+dau|len\s+ngoi|vo\s+dich|dang\s+quang|phuc\s+thu|phat\s+\d|cu\s+dup|tranh\s+hang)", p_norm))
+        or words[0].upper() in {"HLV", "CLB"}
+        or bool(re.match(
+            r"^(?:ti\s+so|ty\s+so|ngay|thang|nam|thang\s+\d|thua\s+\d|thua\s+nguoc|"
+            r"nguoc\s+dong|loi\s+nguoc\s+dong|bi\s+loai|dung\s+buoc|chan\s+thuong|"
+            r"ran\s+xuong|ap\s+dao|thang\s+ap\s+dao|vao\s+(?:tu|ban|chung)\s+ket|"
+            r"cam\s+thi\s+dau|len\s+ngoi|vo\s+dich|dang\s+quang|phuc\s+thu|phat\s+\d|cu\s+dup|tranh\s+hang)",
+            p_norm,
+        ))
     )
 
     while len(words) > 1 and not keep_lead:
@@ -671,7 +711,7 @@ def _strip_dangling_boundary_words(phrase: str, allow_leading_actions: bool = Fa
             break
 
     while len(words) > 1:
-        if _remove_accents(words[-1]).lower() in DANGLING_TAIL_VERBS_NORM:
+        if words[-1].lower() != "xương" and _remove_accents(words[-1]).lower() in DANGLING_TAIL_VERBS_NORM:
             words.pop()
         else:
             break
@@ -910,6 +950,8 @@ def _extract_opponents(text: str, title_text: str = "", doc_accent_map: dict = N
         re.compile(rf"[Đđ][oố]i\s+th[uủ][^.,;\n]{{0,45}}\bl[aà]\s+(?:đ[oộ]i\s+tuy[eể]n\s+|tuy[eể]n\s+|CLB\s+)?(?P<opp>{opp_name_pat})\b"),
         re.compile(rf"[Gg][aặ]p\s+(?:tay\s+c[oơ][^.,;\n]{{0,30}}\bl[aà]\s+|đ[oố]i\s+th[uủ]\s+|đ[oộ]i\s+tuy[eể]n\s+|tuy[eể]n\s+)?(?P<opp>{opp_name_pat})\b"),
         re.compile(rf"\b[Dd][uù]\s+(?P<opp>{CAP_WORD_PAT}(?:\s+{CAP_WORD_PAT}){{1,3}})\s+r[aấ]t\s+n[oỗ]\s+l[uự]c\b"),
+        re.compile(rf"\btr[uư][oớ]c\s+(?:(?:c[oơ]\s+th[uủ]|tay\s+v[oợ]t|k[yỳ]\s+th[uủ]|v[oõ]\s+s[iĩ]|k[iì]nh\s+ng[uư]|c[aầ]u\s+th[uủ]|đ[oố]i\s+th[uủ])(?:\s+(?:s[oố]\s+\d+|h[aạ]ng\s+\d+)\s+th[eế]\s+gi[oớ]i)?\s+)(?P<opp>{opp_name_pat})\b"),
+        re.compile(rf"(?:so\s+t[aà]i|đ[oọ]\s+s[uứ]c|đ[oố]i\s+đ[aầ]u|ch[aạ]m\s+tr[aá]n)\s+gi[uữ]a[^.,;\n]{{2,45}}\bv[aà]\s+(?:(?:c[oơ]\s+th[uủ]|tay\s+v[oợ]t|k[yỳ]\s+th[uủ]|v[oõ]\s+s[iĩ]|c[aầ]u\s+th[uủ]|đ[oộ]i\s+tuy[eể]n|tuy[eể]n|CLB)(?:\s+(?:s[oố]\s+\d+|h[aạ]ng\s+\d+)\s+th[eế]\s+gi[oớ]i)?\s+)?(?P<opp>{opp_name_pat})\b"),
     ]
 
     opp_stats = {}
@@ -1050,7 +1092,7 @@ def _extract_coaches_and_athletes(
         vn_surname_bonus = 9.0 if (len(check_words) >= 2 and first_norm in VN_SURNAMES_NORM) else 0.0
         len_bonus = 4.0 if len(check_words) >= 3 else (2.0 if len(check_words) == 2 else 0.0)
 
-        is_clean_sent = (sent_junk < 0.25 and len(sent) >= 20)
+        is_clean_sent = (sent_junk < 0.25 and len(sent) >= 8)
         sent_score = 9.0 if is_clean_sent else (-5.0 if sent_junk >= 0.42 else 2.0)
 
         rec = target_dict.get(core_norm)
@@ -1124,8 +1166,10 @@ def _extract_coaches_and_athletes(
 
         has_clean = any(rec["clean_hits"] >= 1 for _, rec in active)
         if has_clean:
-            active = [(n, r) for n, r in active if r["clean_hits"] >= 1 or r["mentions"] >= 2]
-
+            active = [
+                (n, r) for n, r in active
+                if r["clean_hits"] >= 1 or r["mentions"] >= 2 or (title_norm and n in title_norm)
+            ]
         active.sort(key=lambda x: (x[1]["score"], x[1]["mentions"]), reverse=True)
         return [rec["display"] for _, rec in active], {n for n, _ in active}
 
@@ -1142,32 +1186,45 @@ def _extract_coaches_and_athletes(
 
 
 def _extract_tournaments(text: str) -> list[str]:
-    """Nhóm giải đấu thể thao."""
+    """Nhóm giải đấu thể thao (chuẩn hóa chữ hoa WORLD CUP và gộp trọn tên giải khi bị OCR rớt chữ Cup)."""
     text = _nfc(text)
     found = []
     seen = set()
     for m in TOURNAMENT_PAT.finditer(text):
         phrase = " ".join(m.group(0).split()).strip(" ,.;:()")
+        phrase = re.sub(r"\bWORLD\s+CUP\b", "World Cup", phrase)
+        phrase = re.sub(r"\bĐ[aạ]i\s+h[oộ]i\s+Th[eể]\s+thao\s+to[aà]n\s+qu[oố]c\b", "Đại hội Thể thao toàn quốc", phrase, flags=re.IGNORECASE)
         norm = _remove_accents(phrase).lower()
         if phrase and norm not in seen and not any(_is_corrupted_token(w) for w in phrase.split()):
             seen.add(norm)
             found.append(phrase)
+
+    # Nếu bài có "Billiards Carom 3 băng" đứng ngay trước "World ... <City>" trong khi giải là "World Cup <City> <Year>"
+    # thì khôi phục đúng tên giải đầy đủ (vd: Billiards Carom 3 băng World Cup Yanggu 2026)
+    for idx, t in enumerate(list(found)):
+        if re.match(r"^World\s+Cup\b", t, re.IGNORECASE):
+            if re.search(r"\bBilliards\s+Carom(?:\s+3\s+băng)?\s+World\b", text, re.IGNORECASE):
+                full_t = f"Billiards Carom 3 băng {t}"
+                if _remove_accents(full_t).lower() not in seen:
+                    found[idx] = full_t
+                    seen.add(_remove_accents(full_t).lower())
+
     found.sort(key=len, reverse=True)
     return found
 
 
 def _extract_sports_and_teams(text: str, doc_accent_map: dict = None) -> list[str]:
     """
-    Nhóm môn thể thao, nội dung thi đấu và đội tuyển.
-    TUYỆT ĐỐI không dùng re.IGNORECASE cho phần tên riêng viết hoa (tránh nuốt động từ như 'giành').
+    Nhóm môn thể thao, nội dung thi đấu, CLB và đội tuyển.
+    Dùng [ \\t]+ thay vì \\s+ để tuyệt đối không ghép xuyên dòng.
     """
     text = _nfc(text)
     patterns = [
-        # Môn thể thao + tùy chọn tối đa 3 từ TÊN RIÊNG VIẾT HOA THẬT (flags=0 -> KHÔNG BAO GIỜ nuốt 'giành', 'đã'...)
-        rf"\b(?:[Ll]i[eê]n\s+đo[aà]n\s+)?(?:[Đđ][oộ]i\s+tuy[eể]n\s+|[Tt]uy[eể]n\s+)?(?:[Bb][oó]ng\s+[Cc]huy[eề]n(?:\s+(?:n[uữ]|nam))?|[Bb][oó]ng\s+đ[aá](?:\s+(?:n[uữ]|nam))?|[Bb][oơ]i\s+l[oộ]i|[Cc][oờ]\s+vua|[Cc][oờ]\s+ch[oớ]p|[Bb]illiards|[Đđ]i[eề]n\s+kinh|[Cc][aầ]u\s+l[oô]ng|[Qq]u[aầ]n\s+v[oợ]t|[Bb][oó]ng\s+r[oổ]|[Bb][oó]ng\s+b[aà]n|[Vv][oõ]\s+thu[aậ]t|[Cc][uử]\s+t[aạ]|[Bb][aắ]n\s+s[uú]ng|[Xx]e\s+đ[aạ]p|[Pp]ickleball)(?:\s+{CAP_WORD_PAT}){{0,3}}\b",
-        rf"\b[Đđ][oộ]i\s+tuy[eể]n(?:\s+{CAP_WORD_PAT}){{1,3}}\b",
-        r"\b(?:[Tt]ay\s+c[oơ]|[Cc][oơ]\s+th[uủ]|[Kk][iì]nh\s+ng[uư]|[Kk][yỳ]\s+th[uủ])\s+(?:s[oố]\s+m[oộ]t\s+)?Vi[eệ]t\s+Nam\b",
-        r"\b(?:[Tt]i[eế]p\s+s[uứ]c\s+\d+x\d+m|\d+m\s+(?:t[uự]\s+do|b[oơ]i\s+[eế]ch|b[oơ]i\s+b[uư][oớ]m|h[oỗ]n\s+h[oợ]p)(?:\s+(?:nam|n[uữ]))?(?:\s+[A-Z]{1,2}\d)?)\b",
+        rf"\b(?:[Ll]i[eê]n[ \t]+đo[aà]n[ \t]+)?(?:[Đđ][oộ]i[ \t]+tuy[eể]n[ \t]+|[Tt]uy[eể]n[ \t]+)?(?:[Bb][oó]ng[ \t]+[Cc]huy[eề]n(?:[ \t]+(?:n[uữ]|nam))?|[Bb][oó]ng[ \t]+đ[aá](?:[ \t]+(?:n[uữ]|nam))?|[Bb][oơ]i[ \t]+l[oộ]i|[Cc][oờ][ \t]+vua|[Cc][oờ][ \t]+ch[oớ]p|[Bb]illiards(?:[ \t]+(?:&[ \t]+)?(?:Snooker|Carom(?:[ \t]+3[ \t]+băng)?))?|[Pp]ool[ \t]+\d+[ \t]+bi|[Đđ]i[eề]n[ \t]+kinh|[Cc][aầ]u[ \t]+l[oô]ng|[Qq]u[aầ]n[ \t]+v[oợ]t|[Bb][oó]ng[ \t]+r[oổ]|[Bb][oó]ng[ \t]+b[aà]n|[Vv][oõ][ \t]+thu[aậ]t|[Cc][uử][ \t]+t[aạ]|[Bb][aắ]n[ \t]+s[uú]ng|[Xx]e[ \t]+đ[aạ]p|[Pp]ickleball|[Pp]encak[ \t]+[Ss]ilat|[Kk]arate|[Tt]aekwondo|[Jj]udo|[Vv]ovinam|[Ww]ushu|[Bb]oxing|[Qq]uy[eề]n[ \t]+anh|[Tt]h[eể][ \t]+d[uụ]c[ \t]+d[uụ]ng[ \t]+c[uụ]|[Bb][aắ]n[ \t]+cung|[Đđ][aấ]u[ \t]+ki[eế]m)(?:[ \t]+(?!(?:World|Cup|League|Games|Open|Tour|Master|Grand|Slam|ASEAN|SEA|AVC|AFF|Asian|Premier|Champions|Europa|Olympic|ASIAD)\b){CAP_WORD_PAT}){{0,3}}\b",
+        rf"\bCLB(?:[ \t]+(?:Công[ \t]+an[ \t]+)?{CAP_WORD_PAT}){{1,4}}(?:[ \t]+(?:TPHCM|TP\.?HCM))?\b",
+        rf"\b[Đđ][oộ]i[ \t]+tuy[eể]n(?:[ \t]+{CAP_WORD_PAT}){{1,3}}\b",
+        r"\b(?:[Tt]ay[ \t]+c[oơ]|[Cc][oơ][ \t]+th[uủ]|[Kk][iì]nh[ \t]+ng[uư]|[Kk][yỳ][ \t]+th[uủ])[ \t]+(?:s[oố][ \t]+m[oộ]t[ \t]+)?Vi[eệ]t[ \t]+Nam\b",
+        r"\b(?:[Tt]i[eế]p[ \t]+s[uứ]c[ \t]+\d+x\d+m|\d+m[ \t]+(?:t[uự][ \t]+do|b[oơ]i[ \t]+[eế]ch|b[oơ]i[ \t]+b[uư][oớ]m|h[oỗ]n[ \t]+h[oợ]p)(?:[ \t]+(?:nam|n[uữ]))?(?:[ \t]+[A-Z]{1,2}\d)?)\b",
     ]
     found = []
     seen = set()
@@ -1181,21 +1238,22 @@ def _extract_sports_and_teams(text: str, doc_accent_map: dict = None) -> list[st
                 seen.add(norm)
                 found.append(phrase)
 
-    # Ưu tiên cụm đầy đủ hơn (vd: 'bóng chuyền nữ Việt Nam' đứng trước 'bóng chuyền')
     found.sort(key=len, reverse=True)
     return found
 
 
 def _extract_win_loss_results(text: str, doc_accent_map: dict = None) -> list[str]:
     """
-    Nhóm kết quả thắng thua, ngôi vô địch, huy chương, án phạt, thứ hạng.
-    Luôn gọt sạch động từ lơ lửng đầu cụm ('giành') và khôi phục đầy đủ dấu tiếng Việt ('hạng ba châu Á').
+    Nhóm kết quả trận đấu, diễn biến bất ngờ (thua ngược, ngược dòng, bị loại, chấn thương),
+    ngôi vô địch, huy chương, án phạt. Chặn bắt nhầm 'vô địch' trong 'ứng viên vô địch'.
     """
     text = _nfc(text)
     patterns = [
-        r"\b(?:[Ll][eê]n\s+ng[oô]i\s+v[oô]\s+đ[iị]ch|[Cc][uú]p\s+v[oô]\s+đ[iị]ch|[Đđ][aă]ng\s+quang|[Vv][oô]\s+đ[iị]ch|[AÁ]\s+qu[aâ]n|[Hh][aạ]ng\s+ba\s+ch[aâ]u\s+[AÁaá]|[Tt]ranh\s+h[aạ]ng\s+ba|[Vv][iị]\s+tr[ií]\s+th[uứ]\s+\d+|[Cc]hung\s+k[eế]t|[Bb][aá]n\s+k[eế]t)\b",
-        r"\b(?:[Cc][aấ]m\s+thi\s+đ[aấ]u\s+\d+\s+ng[aà]y|[Cc][uú]\s+đ[uú]p\s+HCV|\d+\s+HCV|[Hh]uy\s+ch[uư][oơ]ng\s+(?:v[aà]ng|b[aạ]c|đ[oồ]ng)|[Pp]h[aạ]t\s+\d+\s+euro)\b",
-        r"\b(?:[Cc]hi[eế]n\s+th[aắ]ng\s+\d{1,2}[-–]\d{1,2}|[Tt]h[aắ]ng\s+(?:k[iị]ch\s+t[ií]nh\s+)?\d{1,2}[-–]\d{1,2}|[Tt]h[aấ]t\s+b[aạ]i\s+\d{1,2}[-–]\d{1,2}|[Tt]hua\s+\d{1,2}[-–]\d{1,2})\b",
+        # Ưu tiên diễn biến / kết quả cụ thể của trận đấu & sự kiện
+        r"\b(?:[Tt]hua[ \t]+ng[uư][oợ]c|[Ll][oộ]i[ \t]+ng[uư][oợ]c[ \t]+d[oò]ng|[Nn]g[uư][oợ]c[ \t]+d[oò]ng|[Bb][iị][ \t]+lo[aạ]i|[Dd][uừ]ng[ \t]+b[uư][oớ]c|[Tt]h[aắ]ng[ \t]+[aá]p[ \t]+đ[aả]o|[Vv][aà]o[ \t]+(?:t[uứ]|b[aá]n|chung)[ \t]+k[eế]t|[Rr][aạ]n[ \t]+x[uư][oơ]ng(?:[ \t]+b[aà]n[ \t]+tay)?|[Cc]h[aấ]n[ \t]+th[uư][oơ]ng(?:[ \t]+(?:b[aả][ \t]+vai|vai|đ[aầ]u[ \t]+g[oố]i))?)\b",
+        r"\b(?:[Ll][eê]n[ \t]+ng[oô]i[ \t]+v[oô][ \t]+đ[iị]ch|[Cc][uú]p[ \t]+v[oô][ \t]+đ[iị]ch|[Đđ][aă]ng[ \t]+quang|[Vv][oô][ \t]+đ[iị]ch|[AÁ][ \t]+qu[aâ]n|[Hh][aạ]ng[ \t]+ba[ \t]+ch[aâ]u[ \t]+[AÁaá]|[Tt]ranh[ \t]+h[aạ]ng[ \t]+ba|[Vv][iị][ \t]+tr[ií][ \t]+th[uứ][ \t]+\d+|[Cc]hung[ \t]+k[eế]t|[Bb][aá]n[ \t]+k[eế]t|[Tt][uứ][ \t]+k[eế]t)\b",
+        r"\b(?:[Cc][aấ]m[ \t]+thi[ \t]+đ[aấ]u[ \t]+\d+[ \t]+ng[aà]y|[Cc][uú][ \t]+đ[uú]p[ \t]+HCV|\d+[ \t]+HCV|[Hh]uy[ \t]+ch[uư][oơ]ng[ \t]+(?:v[aà]ng|b[aạ]c|đ[oồ]ng)|[Pp]h[aạ]t[ \t]+\d+[ \t]+euro)\b",
+        r"\b(?:[Cc]hi[eế]n[ \t]+th[aắ]ng[ \t]+\d{1,2}[-–]\d{1,2}|[Tt]h[aắ]ng[ \t]+(?:k[iị]ch[ \t]+t[ií]nh[ \t]+)?\d{1,2}[-–]\d{1,2}|[Tt]h[aấ]t[ \t]+b[aạ]i[ \t]+\d{1,2}[-–]\d{1,2}|[Tt]hua[ \t]+\d{1,2}[-–]\d{1,2})\b",
     ]
     found = []
     seen = set()
@@ -1206,6 +1264,13 @@ def _extract_win_loss_results(text: str, doc_accent_map: dict = None) -> list[st
             phrase = _strip_dangling_boundary_words(raw_p)
             phrase = _restore_accents_smart(phrase, text, doc_accent_map)
             norm = _remove_accents(phrase).lower()
+
+            # Không bắt 'vô địch' nếu chỉ là danh xưng 'ứng viên vô địch' / 'ứng cử viên vô địch' / 'cựu vô địch'
+            if norm == "vo dich":
+                prefix = _remove_accents(text[max(0, m.start() - 24):m.start()]).lower()
+                if re.search(r"(?:ung\s+(?:cu\s+)?vien|cuu|duong\s+kim)\s*$", prefix):
+                    continue
+
             if re.fullmatch(r"\d+\s+hcv", norm):
                 if has_hcv:
                     continue
@@ -1214,8 +1279,6 @@ def _extract_win_loss_results(text: str, doc_accent_map: dict = None) -> list[st
                 seen.add(norm)
                 found.append(phrase)
     return found
-
-
 def _extract_scores(text: str) -> list[str]:
     """Nhóm tỉ số trận đấu (ưu tiên tỉ số chung cuộc/kết quả cuối trước tỉ số tạm thời) và thành tích thời gian."""
     text = _nfc(text)
@@ -1294,8 +1357,8 @@ def _extract_times(text: str, publish_date: str = "") -> list[str]:
 
 def _extract_proper_nouns(text: str) -> list[str]:
     text = _nfc(text)
-    multi = re.findall(rf"\b{CAP_WORD_PAT}(?:\s+{CAP_WORD_PAT}){{1,3}}(?:\s+20\d{{2}})?\b", text)
-    single = re.findall(rf"(?<=[{VN_LOWER},\(]\s)(?:{CAP_WORD_PAT}|CR7|U23|U19)\b", text)
+    multi = re.findall(rf"\b{CAP_WORD_PAT}(?:[ \t]+{CAP_WORD_PAT}){{1,3}}(?:[ \t]+20\d{{2}})?\b", text)
+    single = re.findall(rf"(?<=[{VN_LOWER},\(][ \t])(?:{CAP_WORD_PAT}|CR7|U23|U19)\b", text)
 
     res = []
     seen = set()
@@ -1347,6 +1410,9 @@ def _is_sliced_entity(phrase: str, entities: list[str]) -> bool:
         if 0 < len(overlap) < len(e_words):
             if p_words[0] in e_words[1:] or p_words[-1] in e_words[:-1]:
                 return True
+            # Chặn cụm bắt đầu bằng chữ thường dính tên gọi ở cuối (vd: 'cuốn hút Linh' khi đã có 'Nguyễn Quang Linh')
+            if p_words[-1] == e_words[-1] and phrase.split()[0][0].islower():
+                return True
         if re.search(rf"(?<!\w){re.escape(e_norm)}(?!\w)", p_norm) and len(p_words) > len(e_words):
             return True
     return False
@@ -1380,11 +1446,39 @@ def _is_clean_meaningful_keyword(
         return False
 
     p_norm = _remove_accents(phrase).lower()
+    if len(words) == 1 and p_norm in GENERIC_SINGLE_WORDS_NORM:
+        return False
     if p_norm in {"cambodia", "cambodia press", "press", "getty", "btc", "kazakhs", "dantrei"}:
         return False
-
+    # Chặn cụm YAKE dự phòng chứa từ lỗi OCR không phải âm tiết tiếng Việt lẫn tên quốc tế hợp lệ
     if require_domain_or_entity:
-        p_norm_words = set(p_norm.split())
+        # 1. Giữ nguyên bộ lọc cũ: chặn từ lỗi OCR trong cụm YAKE dự phòng
+        ent_word_set = {
+            _remove_accents(ew).lower()
+            for e in entities
+            for ew in e.split()
+        }
+        for w in words:
+            wn = _remove_accents(w).lower()
+            if wn.isdigit() or ALLOWED_SPORTS_CODES.match(w) or w.upper() in KNOWN_SPORTS_ACRONYMS:
+                continue
+            if not _is_valid_vn_syllable(w) and wn not in SPORTS_DOMAIN_ANCHORS and wn not in ent_word_set:
+                return False
+
+        # 2. Chặn cụm YAKE rời rạc có từ đệm ở giữa (vd: 'đòn vừa uyển chuyển')
+        mid_filler = {
+            "vua", "cung", "nhung", "da", "dang", "se", "rat", "lai", "thi",
+            "ma", "nen", "khien", "boi", "vi", "cho", "voi", "nhu", "de",
+        }
+        if len(words) >= 3 and any(_remove_accents(w).lower() in mid_filler for w in words[1:-1]):
+            return False
+
+        # 3. Phân biệt 'chuyền' (bóng chuyền) với 'chuyển' (di chuyển / uyển chuyển)
+        p_norm_words = {
+            _remove_accents(w).lower()
+            for w in words
+            if w.lower() not in {"chuyển", "chuyến", "chuyện"}
+        }
         ent_norms = [_remove_accents(e).lower() for e in entities]
         has_entity = any(e == p_norm or e in p_norm for e in ent_norms)
         has_sports_anchor = bool(p_norm_words & SPORTS_DOMAIN_ANCHORS)
@@ -1500,6 +1594,17 @@ def extract_keyword_groups(text: str, parsed: dict = None) -> dict:
     """Trả về từ khóa trích xuất trực tiếp từ bài báo, phân theo 8 nhóm trọng tâm đầy đủ."""
     info = parsed if parsed is not None else parse_article_structure(text, fetch_url=False)
     combined = "\n".join(filter(None, [info["detected_title"], info["clean_body"]]))
+    def _normalize_allcaps_lines(s: str) -> str:
+        out_lines = []
+        for ln in s.splitlines():
+            words = ln.split()
+            if 2 <= len(words) <= 10 and all(w.isupper() or w.isdigit() for w in words):
+                out_lines.append(" ".join(w if w in KNOWN_SPORTS_ACRONYMS else w.capitalize() for w in words))
+            else:
+                out_lines.append(ln)
+        return "\n".join(out_lines)
+
+    combined = _normalize_allcaps_lines(combined)
     doc_accent_map = _build_doc_accent_map(combined)
 
     opponents = _extract_opponents(combined, title_text=info["detected_title"], doc_accent_map=doc_accent_map)
