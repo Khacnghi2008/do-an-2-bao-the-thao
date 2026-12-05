@@ -342,11 +342,12 @@ ALLOWED_SPORTS_CODES = re.compile(
 
 TOURNAMENT_PAT = re.compile(
     r"\b(?:ASEAN[ \t]+Para[ \t]+Games|Para[ \t]+Games|SEA[ \t]+Games|AVC[ \t]+Nations[ \t]+Cup|AVC[ \t]+Cup|"
-    r"Nations[ \t]+League|Premier[ \t]+League[ \t]+Pool|Premier[ \t]+League|Champions[ \t]+League|"
+    r"Nations[ \t]+League|Premier[ \t]+League[ \t]+Pool|Hanoi[ \t]+Open[ \t]+Pool|Premier[ \t]+League|Champions[ \t]+League|"
     r"Europa[ \t]+League|(?:Billiards[ \t]+Carom(?:[ \t]+3[ \t]+băng)?[ \t]+)?World[ \t]+Cup(?:[ \t]+[A-Z][a-z]{3,})?|"
-    r"AFF[ \t]+Cup|ASEAN[ \t]+Cup|Asian[ \t]+Cup|"
+    r"AFF[ \t]+Cup|ASEAN[ \t]+Cup|Asian[ \t]+Cup|FA[ \t]+Cup|Copa[ \t]+America|"
+    r"US[ \t]+Open|Wimbledon|Roland[ \t]+Garros|Australian[ \t]+Open|Grand[ \t]+Slam|"
     r"V[\-.]?League|J[\-.]?League|La[ \t]+Liga|Serie[ \t]+A|Bundesliga|NBA|ATP|WTA|Olympic|ASIAD|"
-    r"Đ[aạ]i[ \t]+h[oộ]i[ \t]+Th[eể][ \t]+thao[ \t]+(?:to[aà]n[ \t]+qu[oố]c|Đông[ \t]+Nam[ \t]+Á|châu[ \t]+Á)|"
+    r"[ĐDd][aạ]i[ \t]+h[oộ]i[ \t]+Th[eểế][ \t]+thao[ \t]+(?:to[aà]n[ \t]+qu[oố]c|[ĐDd]ông[ \t]+Nam[ \t]+Á|châu[ \t]+Á)|"
     r"Gi[aả]i[ \t]+v[oô][ \t]+đ[iị]ch[ \t]+(?:qu[oố]c[ \t]+gia|Đông[ \t]+Nam[ \t]+Á|châu[ \t]+Á|th[eế][ \t]+gi[oớ]i))"
     r"(?:[ \t]+20\d{2})?\b",
     re.IGNORECASE,
@@ -1224,7 +1225,7 @@ def _extract_sports_and_teams(text: str, doc_accent_map: dict = None) -> list[st
         rf"\bCLB(?:[ \t]+(?:Công[ \t]+an[ \t]+)?{CAP_WORD_PAT}){{1,4}}(?:[ \t]+(?:TPHCM|TP\.?HCM))?\b",
         rf"\b[Đđ][oộ]i[ \t]+tuy[eể]n(?:[ \t]+{CAP_WORD_PAT}){{1,3}}\b",
         r"\b(?:[Tt]ay[ \t]+c[oơ]|[Cc][oơ][ \t]+th[uủ]|[Kk][iì]nh[ \t]+ng[uư]|[Kk][yỳ][ \t]+th[uủ])[ \t]+(?:s[oố][ \t]+m[oộ]t[ \t]+)?Vi[eệ]t[ \t]+Nam\b",
-        r"\b(?:[Tt]i[eế]p[ \t]+s[uứ]c[ \t]+\d+x\d+m|\d+m[ \t]+(?:t[uự][ \t]+do|b[oơ]i[ \t]+[eế]ch|b[oơ]i[ \t]+b[uư][oớ]m|h[oỗ]n[ \t]+h[oợ]p)(?:[ \t]+(?:nam|n[uữ]))?(?:[ \t]+[A-Z]{1,2}\d)?)\b",
+        r"\b(?:[Tt]i[eế]p[ \t]+s[uứ]c[ \t]+\d+x\d+m|\d+m[ \t]+(?:t[uự][ \t]+do|b[oơ]i[ \t]+[eế]ch|b[oơ]i[ \t]+b[uư][oớ]m|(?:b[oơ]i[ \t]+)?ng[uử]a|h[oỗ]n[ \t]+h[oợ]p)(?:[ \t]+(?:nam|n[uữ]))?(?:[ \t]+[A-Z]{1,2}\d)?|[Bb][oơ]i[ \t]+ng[uử]a)\b",
     ]
     found = []
     seen = set()
@@ -1254,6 +1255,7 @@ def _extract_win_loss_results(text: str, doc_accent_map: dict = None) -> list[st
         r"\b(?:[Ll][eê]n[ \t]+ng[oô]i[ \t]+v[oô][ \t]+đ[iị]ch|[Cc][uú]p[ \t]+v[oô][ \t]+đ[iị]ch|[Đđ][aă]ng[ \t]+quang|[Vv][oô][ \t]+đ[iị]ch|[AÁ][ \t]+qu[aâ]n|[Hh][aạ]ng[ \t]+ba[ \t]+ch[aâ]u[ \t]+[AÁaá]|[Tt]ranh[ \t]+h[aạ]ng[ \t]+ba|[Vv][iị][ \t]+tr[ií][ \t]+th[uứ][ \t]+\d+|[Cc]hung[ \t]+k[eế]t|[Bb][aá]n[ \t]+k[eế]t|[Tt][uứ][ \t]+k[eế]t)\b",
         r"\b(?:[Cc][aấ]m[ \t]+thi[ \t]+đ[aấ]u[ \t]+\d+[ \t]+ng[aà]y|[Cc][uú][ \t]+đ[uú]p[ \t]+HCV|\d+[ \t]+HCV|[Hh]uy[ \t]+ch[uư][oơ]ng[ \t]+(?:v[aà]ng|b[aạ]c|đ[oồ]ng)|[Pp]h[aạ]t[ \t]+\d+[ \t]+euro)\b",
         r"\b(?:[Cc]hi[eế]n[ \t]+th[aắ]ng[ \t]+\d{1,2}[-–]\d{1,2}|[Tt]h[aắ]ng[ \t]+(?:k[iị]ch[ \t]+t[ií]nh[ \t]+)?\d{1,2}[-–]\d{1,2}|[Tt]h[aấ]t[ \t]+b[aạ]i[ \t]+\d{1,2}[-–]\d{1,2}|[Tt]hua[ \t]+\d{1,2}[-–]\d{1,2})\b",
+        r"\b(?:[Pp]h[aá][ \t]+k[yỷ][ \t]+l[uụ]c|[Xx][oô][ \t]+đ[oổ][ \t]+k[yỷ][ \t]+l[uụ]c|k[yỷ][ \t]+l[uụ]c|h[oợ]p[ \t]+đ[oồ]ng[ \t]+\d+[ \t]+n[aă]m|\d+(?:[.,]\d+)?[ \t]+t[yỷ][ \t]+đ[oồ]ng)\b",
     ]
     found = []
     seen = set()

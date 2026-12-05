@@ -1062,6 +1062,30 @@ def search_related_articles(
             scored_results = _score_all()
 
     final_list = _select_balanced_tiered_results(scored_results, max_results=max_results, total_kws=total_kws)
+    # Dự phòng bằng tiêu đề sạch cho bài báo mới/ngoài bộ test nếu lượt tìm chính ra quá ít (< 3 bài)
+    if len(final_list) < 3 and title_hint:
+        clean_hint = " ".join(_sanitize_keyword(title_hint).split()[:10])
+        if len(clean_hint.split()) >= 3:
+            seen_u = {_normalize_url_key(x.get("href", "")) for x in final_list}
+            seen_t = [x.get("title", "") for x in final_list]
+            fb_items = _search_google_news_rss(f"{clean_hint} thể thao", max_items=max_results)
+            for it in fb_items:
+                u_key = _normalize_url_key(it.get("href", ""))
+                if u_key in seen_u or any(_title_jaccard(it.get("title", ""), t) >= 0.72 for t in seen_t):
+                    continue
+                seen_u.add(u_key)
+                seen_t.append(it.get("title", ""))
+                final_list.append({
+                    "title": it["title"],
+                    "href": it["href"],
+                    "body": it["body"],
+                    "source": it["source"],
+                    "matched_keywords": selected_kws[:1],
+                    "match_count": 1 if selected_kws else 0,
+                    "total_keywords": total_kws,
+                })
+                if len(final_list) >= max_results:
+                    break
     for r in final_list:
         for tmp_key in ("_score", "_pin_source", "_exact_title_sim", "_event_ok", "_not_contra", "_text_hits"):
             r.pop(tmp_key, None)

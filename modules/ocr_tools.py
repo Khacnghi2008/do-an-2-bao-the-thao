@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -42,8 +43,11 @@ _ORIENTATION_VOCAB = {
     "league", "pool", "asean", "avc", "ronaldo", "hoang", "hoa", "kiet",
     "thuy", "gianh", "chien", "that", "bai", "tay", "kinh", "ngu", "vua",
     "chop", "cam", "thi", "phat", "nu", "van", "dong", "vien", "dat", "lap",
-    "tong", "cong", "dien", "ra", "cuoc", "lich", "su", "thuong", "ech", "buom","xuan", "mua", "lang", "le", "dang", "van", "lam", "quyet", "quoc", "linh",
-    "nhung", "thoi", "anh", "moi", "vao", "hon", "nhieu", "nhat", "tu", "bai",
+    "tong", "cong", "dien", "ra", "cuoc", "lich", "su", "thuong", "ech", "buom",
+    "thu", "sau", "bay", "chu", "nhat", "tac", "gia", "cau", "long", "bo",
+    "phut", "hiep", "san", "dieu", "khien", "nhieu", "hon", "vua", "ngoi",
+    "gioi", "huy", "chuong", "vang", "tuoi", "tre", "thanh", "nien", "lao",
+    "world", "tour", "finals", "real", "madrid", "barcelona", "atletico",
 }
 
 _KNOWN_UPPER_ACRONYMS = {
@@ -506,13 +510,13 @@ def _is_garbage_ocr_token(tok: str) -> bool:
         if len(core) > 8 or not _VN_SYLLABLE_OCR_RE.match(no_acc):
             return True
     return False
-def _score_readability(gray_img: np.ndarray) -> tuple[float, int, float]:
-    """Chấm điểm khả năng đọc hiểu văn bản để nhận diện đúng chiều chữ."""
+def _score_readability(gray_img: np.ndarray, psm: int = 6) -> tuple[float, int, float]:
+    """Chấm điểm khả năng đọc hiểu văn bản để nhận diện chính xác chiều xoay/lật."""
     try:
         data = pytesseract.image_to_data(
             Image.fromarray(gray_img),
             lang="vie+eng",
-            config="--oem 1 --psm 6",
+            config=f"--oem 1 --psm {psm}",
             output_type=pytesseract.Output.DICT,
         )
     except Exception:
@@ -521,6 +525,7 @@ def _score_readability(gray_img: np.ndarray) -> tuple[float, int, float]:
     confs = []
     valid_words = 0
     known_hits = 0
+    vn_accent_hits = 0
     garbage = 0
 
     for txt, conf_raw in zip(data.get("text", []), data.get("conf", [])):
@@ -543,72 +548,75 @@ def _score_readability(gray_img: np.ndarray) -> tuple[float, int, float]:
             valid_words += 1
             if _strip_accents(clean) in _ORIENTATION_VOCAB:
                 known_hits += 1
+            if conf >= 55 and _VN_ACCENT_RE.search(clean):
+                vn_accent_hits += 1
         elif conf < 28 or _is_garbage_ocr_token(word):
             garbage += 1
 
     avg_conf = (sum(confs) / len(confs)) if confs else 0.0
-    score = (known_hits * 28.0) + (valid_words * 3.5) + (avg_conf * 0.6) - (garbage * 2.0)
+    score = (
+        (known_hits * 28.0)
+        + (vn_accent_hits * 12.0)
+        + (valid_words * 3.5)
+        + (avg_conf * 0.6)
+        - (garbage * 2.0)
+    )
     return score, known_hits, avg_conf
 
 
 def _detect_and_fix_flip_and_rotation(img_bgr: np.ndarray) -> tuple[np.ndarray, list[str]]:
     """
-    Tự động phát hiện và hiệu chỉnh ảnh lật gương, xoay 180°, hoặc xoay ngang 90°/270°.
-    Tối ưu tốc độ: thoát ngay sau 1 lượt với ảnh đúng chiều và chạy song song khi cần thử xoay/lật.
+    Tự động phát hiện và hiệu chỉnh đầy đủ 8 trạng thái xoay/lật:
+    - 0°, 180°, lật gương ngang (mirror_h), vừa xoay 180° vừa lật gương ngang (mirror_v = flip dọc)
+    - 90°, 270°, 90° + lật gương, 270° + lật gương
+    (Góc nghiêng lẻ bất kỳ như 30°, 45°, 135°, 215° đã được _estimate_skew_angle đưa về nằm ngang trước đó).
     """
-    probe = _enhance_for_tesseract(img_bgr, target_max=640, mask_photos=True)
-    s0, k0, c0 = _score_readability(probe)
-
-    # Thoát ngay sau 1 lượt (~0.25s) nếu chiều gốc đã đọc rõ chữ tiếng Việt
-    if (k0 >= 2 and c0 >= 42.0 and s0 >= 60.0) or (k0 >= 1 and c0 >= 52.0 and s0 >= 68.0):
+    # Lượt 1 (Nhanh): Ảnh đã đúng chiều và rõ chữ sẽ thoát ngay, không ảnh hưởng web cũ
+    probe_fast = _enhance_for_tesseract(img_bgr, target_max=900, mask_photos=True)
+    s0, k0, c0 = _score_readability(probe_fast, psm=6)
+    if k0 >= 4 and c0 >= 50.0 and s0 >= 120.0:
         return img_bgr, []
 
-    # Với ảnh tạp chí nhiều màu/nền ảnh phức tạp, thử thêm 1 lượt không che ảnh trước khi xoay lật
-    probe_nomask = _enhance_for_tesseract(img_bgr, target_max=640, mask_photos=False)
-    sn, kn, cn = _score_readability(probe_nomask)
-    if (kn >= 2 and cn >= 42.0 and sn >= 60.0) or (kn >= 1 and cn >= 52.0 and sn >= 68.0):
-        return img_bgr, []
-    if sn > s0:
-        probe, s0, k0, c0 = probe_nomask, sn, kn, cn
+    def _eval_batch(tasks: list[tuple[str, np.ndarray]], psm: int) -> list[tuple[str, float, int, float]]:
+        with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as ex:
+            futs = [(name, ex.submit(_score_readability, im, psm)) for name, im in tasks]
+            return [(name, *f.result()) for name, f in futs]
 
-    # Chạy song song 3 biến đổi (xoay 180°, lật ngang, lật dọc) bằng tiến trình Tesseract độc lập
-    tasks_1 = [
+    # Lượt 2 (Độ phân giải cao 1500px + psm 3): Đọc rõ cả chữ nhỏ trên tờ A4 khi xoay 180° / lật gương / 180°+gương
+    probe = _enhance_for_tesseract(img_bgr, target_max=1500, mask_photos=True)
+    horiz_tasks = [
+        ("normal", probe),
         ("rot180", cv2.rotate(probe, cv2.ROTATE_180)),
         ("mirror_h", cv2.flip(probe, 1)),
-        ("mirror_v", cv2.flip(probe, 0)),
+        ("mirror_v", cv2.flip(probe, 0)),  # Toán học: xoay 180° + lật gương ngang == lật dọc (flip 0)
     ]
-    candidates = [("normal", s0, k0, c0)]
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        futs = [(name, ex.submit(_score_readability, img_t)) for name, img_t in tasks_1]
-        for name, fut in futs:
-            try:
-                candidates.append((name, *fut.result()))
-            except Exception:
-                continue
-
+    candidates = _eval_batch(horiz_tasks, psm=3)
+    base_normal = candidates[0]
     best = max(candidates, key=lambda x: x[1])
 
-    # Chỉ thử xoay ngang 90°/270° khi chiều gốc gần như không đọc được chữ nào
-    if best[2] < 3 and best[1] < 85.0 and s0 < 45.0:
+    # Dự phòng psm 6 nếu psm 3 đọc kém trên 4 chiều ngang
+    if best[2] < 4 and best[1] < 110.0:
+        cand_psm6 = _eval_batch(horiz_tasks, psm=6)
+        best_psm6 = max(cand_psm6, key=lambda x: x[1])
+        if best_psm6[1] > best[1]:
+            candidates, base_normal, best = cand_psm6, cand_psm6[0], best_psm6
+
+    # Lượt 3 (Xoay ngang 90°/270° và 90°/270° + lật gương): chỉ chạy khi cả 4 chiều ngang đều chưa đọc được
+    if best[2] < 4 and best[1] < 120.0:
         p90 = cv2.rotate(probe, cv2.ROTATE_90_CLOCKWISE)
         p270 = cv2.rotate(probe, cv2.ROTATE_90_COUNTERCLOCKWISE)
-        tasks_2 = [
+        vert_tasks = [
             ("rot90", p90),
             ("rot270", p270),
             ("mirror_rot90", cv2.flip(p90, 1)),
             ("mirror_rot270", cv2.flip(p270, 1)),
         ]
-        with ThreadPoolExecutor(max_workers=4) as ex:
-            futs = [(name, ex.submit(_score_readability, img_t)) for name, img_t in tasks_2]
-            for name, fut in futs:
-                try:
-                    candidates.append((name, *fut.result()))
-                except Exception:
-                    continue
-        best = max(candidates, key=lambda x: x[1])
+        extra = _eval_batch(vert_tasks, psm=3)
+        best = max(candidates + extra, key=lambda x: x[1])
 
-    mode = best[0]
-    if mode == "normal" or best[1] < s0 + 18.0 or best[2] < 3 or best[2] < k0 + 2:
+    mode, best_s, best_k, _ = best
+    _, s0_hi, k0_hi, _ = base_normal
+    if mode == "normal" or best_s < s0_hi + 20.0 or best_k < 3 or best_k < k0_hi + 2:
         return img_bgr, []
 
     if mode == "rot180":
@@ -627,7 +635,6 @@ def _detect_and_fix_flip_and_rotation(img_bgr: np.ndarray) -> tuple[np.ndarray, 
         return cv2.flip(cv2.rotate(img_bgr, cv2.ROTATE_90_COUNTERCLOCKWISE), 1), ["Xoay 270° & lật lại ảnh gương"]
 
     return img_bgr, []
-
 
 def auto_correct_image(image_path: str) -> tuple[np.ndarray, float, list[str]]:
     """
@@ -793,24 +800,26 @@ _TITLE_SKIP_RE = re.compile(
 )
 
 
-def _prepare_det_and_rec_images(img_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+def _prepare_det_and_rec_images(
+    img_bgr: np.ndarray, det_max: int = 960, rec_max: int = 1400
+) -> tuple[np.ndarray, np.ndarray, float]:
     """
     Tách 2 ảnh tối ưu riêng cho từng pha của EasyOCR:
-    - det_bgr (<= 960px, không phóng to thừa): giúp mạng dò khung chữ CRAFT chạy cực nhanh trên CPU.
-    - rec_gray (1150-1400px, làm nét nhẹ nếu ảnh nhỏ): giúp mạng CRNN đọc rõ dấu tiếng Việt trên các khung chữ giữ lại.
+    - det_bgr (mặc định <= 960px): dò khung chữ nhanh.
+    - rec_gray (mặc định <= 1400px): giữ nét dấu tiếng Việt khi nhận dạng.
     """
     orig_h, orig_w = img_bgr.shape[:2]
     longest = max(orig_h, orig_w)
 
-    if longest > 960:
-        det_scale = 960.0 / float(longest)
+    if longest > det_max:
+        det_scale = float(det_max) / float(longest)
         det_bgr = cv2.resize(img_bgr, (int(orig_w * det_scale), int(orig_h * det_scale)), interpolation=cv2.INTER_AREA)
     else:
         det_scale = 1.0
         det_bgr = img_bgr
 
-    if longest > 1400:
-        r_scale = 1400.0 / float(longest)
+    if longest > rec_max:
+        r_scale = float(rec_max) / float(longest)
         rec_bgr = cv2.resize(img_bgr, (int(orig_w * r_scale), int(orig_h * r_scale)), interpolation=cv2.INTER_AREA)
     elif longest < 1050:
         r_scale = min(1.65, 1250.0 / float(max(longest, 1)))
@@ -830,6 +839,7 @@ def _filter_and_scale_detected_boxes(
     rec_shape: tuple[int, int],
     det_scale: float,
     max_boxes: int = 60,
+    drop_small_boxes: bool = True,
 ) -> tuple[list, list]:
     """
     Loại bỏ khung chữ siêu nhỏ bị nhòe (< 10.8px trên ảnh gốc) và giới hạn số khung trước khi chạy CRNN.
@@ -857,7 +867,7 @@ def _filter_and_scale_detected_boxes(
         tall_count = sum(1 for x in clean_h if x[5] >= 12.0)
 
         # Nếu là trang tạp chí/báo dày đặc có chữ tiêu đề/dẫn nhập rõ (>=12px) xen chữ thân bài siêu mờ (<10.8px)
-        if tall_count >= 4 and len(clean_h) > 55:
+        if drop_small_boxes and tall_count >= 4 and len(clean_h) > 55:
             clean_h = [x for x in clean_h if x[5] >= 10.8]
 
         # Giới hạn ngân sách khung chữ để CRNN luôn chạy xong dưới ~1.8s trên CPU
@@ -883,7 +893,7 @@ def _filter_and_scale_detected_boxes(
     for poly in (f_boxes or [])[:12]:
         try:
             ys = [p[1] for p in poly]
-            if (max(ys) - min(ys)) / max(det_scale, 1e-6) < 11.0 and len(scaled_h) >= 4:
+            if drop_small_boxes and (max(ys) - min(ys)) / max(det_scale, 1e-6) < 11.0 and len(scaled_h) >= 4:
                 continue
             sp = [
                 [
@@ -1020,28 +1030,50 @@ def _order_segments_column_aware(segments: list[dict], img_w: int, img_h: int) -
     return ordered
 
 
-def _run_easyocr_on_array_with_title(img_bgr: np.ndarray) -> tuple[str, str]:
+def _run_easyocr_on_array_with_title(
+    img_bgr: np.ndarray,
+    det_max: int = 960,
+    rec_max: int = 1400,
+    max_boxes: int = 60,
+    drop_small_boxes: bool = True,
+    relaxed: bool = False,
+) -> tuple[str, str]:
     """
     Chạy EasyOCR 2 pha (Dò nhanh <=960px -> Lọc bỏ khung chữ mờ <11px -> Nhận dạng sắc nét <=1400px),
     chống trộn chữ cỡ lớn với cột bên cạnh và trích tiêu đề ẩn theo kích thước hộp chữ.
     """
-    det_bgr, rec_gray, det_scale = _prepare_det_and_rec_images(img_bgr)
+    det_bgr, rec_gray, det_scale = _prepare_det_and_rec_images(img_bgr, det_max=det_max, rec_max=rec_max)
     img_h, img_w = rec_gray.shape[:2]
     reader = get_easyocr_reader()
 
     try:
-        det_h_list, det_f_list = reader.detect(
-            det_bgr,
-            canvas_size=960,
-            mag_ratio=1.0,
-        )
+        if relaxed:
+            det_h_list, det_f_list = reader.detect(
+                det_bgr,
+                canvas_size=det_max,
+                mag_ratio=1.2,
+                text_threshold=0.55,
+                low_text=0.30,
+            )
+        else:
+            det_h_list, det_f_list = reader.detect(
+                det_bgr,
+                canvas_size=det_max,
+                mag_ratio=1.0,
+            )
         raw_h = det_h_list[0] if det_h_list else []
         raw_f = det_f_list[0] if det_f_list else []
         if not raw_h and not raw_f:
             return "", ""
 
         scaled_h, scaled_f = _filter_and_scale_detected_boxes(
-            raw_h, raw_f, det_bgr.shape[:2], rec_gray.shape[:2], det_scale, max_boxes=60
+            raw_h,
+            raw_f,
+            det_bgr.shape[:2],
+            rec_gray.shape[:2],
+            det_scale,
+            max_boxes=max_boxes,
+            drop_small_boxes=drop_small_boxes,
         )
         if not scaled_h and not scaled_f:
             return "", ""
@@ -1059,7 +1091,7 @@ def _run_easyocr_on_array_with_title(img_bgr: np.ndarray) -> tuple[str, str]:
             det_bgr,
             detail=1,
             batch_size=16,
-            canvas_size=960,
+            canvas_size=det_max,
             mag_ratio=1.0,
         )
 
@@ -1085,7 +1117,11 @@ def _run_easyocr_on_array_with_title(img_bgr: np.ndarray) -> tuple[str, str]:
         is_large_headline = (box_h >= max(median_h * 1.35, 22.0))
 
         # Chặn hộp chữ mờ độ tin cậy thấp để không bịa tên/ký tự rác
-        min_conf = 0.22 if is_large_headline else 0.38
+       # Chặn hộp chữ mờ độ tin cậy thấp để không bịa tên/ký tự rác
+        if relaxed:
+            min_conf = 0.16 if is_large_headline else 0.20
+        else:
+            min_conf = 0.22 if is_large_headline else 0.38
         if c < min_conf:
             continue
 
@@ -1093,8 +1129,12 @@ def _run_easyocr_on_array_with_title(img_bgr: np.ndarray) -> tuple[str, str]:
         valid_words = [w for w in words if not _is_garbage_ocr_token(w)]
         junk_ratio = 1.0 - (len(valid_words) / max(len(words), 1))
 
-        if not is_large_headline and c < 0.62 and (junk_ratio >= 0.40 or not valid_words):
-            continue
+        if relaxed:
+            if not is_large_headline and c < 0.35 and (junk_ratio >= 0.65 or not valid_words):
+                continue
+        else:
+            if not is_large_headline and c < 0.62 and (junk_ratio >= 0.40 or not valid_words):
+                continue
         if is_large_headline and not valid_words:
             continue
 
@@ -1163,31 +1203,57 @@ def _run_easyocr_on_array(img_bgr: np.ndarray) -> str:
 
 
 def ocr_easyocr_with_title(
-    image_path: str,
-    precorrected_bgr: np.ndarray = None,
-    was_transformed: bool = True,
+    image_path: str, precorrected_bgr: np.ndarray = None, was_transformed: bool = False
 ) -> tuple[str, str]:
-    """Trích xuất văn bản và tiêu đề ẩn (theo kích thước chữ) bằng EasyOCR."""
-    if precorrected_bgr is not None:
-        deskewed_bgr = precorrected_bgr
-    else:
+    """Trích xuất văn bản + tiêu đề bằng EasyOCR (có lượt dự phòng nới lọc cho ảnh chụp giấy A4 chữ nhỏ)."""
+    if precorrected_bgr is None:
         deskewed_bgr, _, notes = auto_correct_image(image_path)
         was_transformed = bool(notes)
+    else:
+        deskewed_bgr = precorrected_bgr
 
-    text, title = _run_easyocr_on_array_with_title(deskewed_bgr)
+    text, visual_title = _run_easyocr_on_array_with_title(deskewed_bgr)
+    k_main, v_main = _score_extracted_text(text)
 
-    # Chỉ chạy lượt dự phòng ảnh gốc khi thực sự có biến đổi hình học và lượt 1 đọc ra quá ít chữ
-    if was_transformed:
-        k_main, v_main = _score_extracted_text(text)
-        if k_main < 2 or v_main < 6:
-            raw_bgr = _resize_if_large(_read_image_bgr(image_path))
-            raw_text, raw_title = _run_easyocr_on_array_with_title(raw_bgr)
-            k_raw, v_raw = _score_extracted_text(raw_text)
-            if (k_raw, v_raw) > (k_main, v_main):
-                return raw_text, raw_title
+    # Phân biệt ảnh chụp giấy (kể cả khi có viền trắng padding do xoay ~45°) với ảnh chụp màn hình web
+    gray_check = cv2.cvtColor(deskewed_bgr, cv2.COLOR_BGR2GRAY)
+    pure_white_ratio = float(np.mean(gray_check >= 254))
+    if pure_white_ratio >= 0.50:
+        is_camera_photo = False
+    else:
+        non_pad = gray_check[gray_check < 254]
+        p85_gray = float(np.percentile(non_pad, 85)) if non_pad.size > 1000 else 255.0
+        is_camera_photo = p85_gray < 235.0
 
-    return text, title
+    # Chỉ chạy Lượt 2 nới lọc + phóng nét khi Lượt 1 đọc sót rõ rệt
+    if (k_main < 3 or v_main < 12) or (is_camera_photo and (k_main < 8 or v_main < 28)):
+        enh_text, enh_title = _run_easyocr_on_array_with_title(
+            deskewed_bgr,
+            det_max=1280,
+            rec_max=1500,
+            max_boxes=110,
+            drop_small_boxes=False,
+            relaxed=True,
+    )
+        k_enh, v_enh = _score_extracted_text(enh_text)
+        enh_ratio = k_enh / max(v_enh, 1)
+        # Chỉ nhận Lượt 2 khi Lượt 1 thực sự đọc sót nặng (cứu thêm >= 1.8x số từ và +25 từ hợp lệ)
+        if (
+            (k_main < 3 and k_enh >= k_main + 3)
+            or (k_enh >= k_main + 8 and v_enh >= max(v_main + 25, int(v_main * 1.8)) and enh_ratio >= 0.12)
+        ):
+            text, visual_title = enh_text, (enh_title or visual_title)
+            k_main, v_main = k_enh, v_enh
 
+    # Giữ nguyên lượt dự phòng đọc ảnh gốc nếu sau cả 2 lượt vẫn quá ít chữ
+    if (not was_transformed) and (k_main < 3 or v_main < 8):
+        raw_bgr = _resize_if_large(_read_image_bgr(image_path))
+        raw_text, raw_title = _run_easyocr_on_array_with_title(raw_bgr)
+        k_raw, v_raw = _score_extracted_text(raw_text)
+        if (k_raw, v_raw) > (k_main, v_main):
+            return raw_text, raw_title
+
+    return text, visual_title
 
 def ocr_easyocr(image_path: str, precorrected_bgr: np.ndarray = None) -> str:
     """Giữ nguyên hàm cũ (tương thích 100% với eval_ocr.py và các script đánh giá)."""

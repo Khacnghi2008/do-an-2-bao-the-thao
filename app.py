@@ -8,7 +8,13 @@ import streamlit as st
 
 warnings.filterwarnings("ignore", message=".*pin_memory.*")
 
-from modules.ocr_tools import auto_correct_image, get_easyocr_reader, ocr_easyocr_with_title
+from modules.ocr_tools import (
+    auto_correct_image,
+    get_easyocr_reader,
+    ocr_easyocr_with_title,
+    ocr_tesseract,
+    _score_extracted_text,
+)
 from modules.keyword_tools import (
     parse_article_structure,
     extract_keyword_groups,
@@ -145,10 +151,65 @@ def warmup_models() -> bool:
     """Nạp sẵn mô hình nhận dạng chữ 1 lần khi mở web."""
     get_easyocr_reader()
     return True
+def _clean_a4_halftone_noise(text: str) -> str:
+    """Lọc dòng rác sinh ra từ ảnh minh họa đen trắng & thanh điều hướng báo in A4."""
+    kept = []
+    for line in str(text or "").splitlines():
+        s = " ".join(line.split()).strip()
+        if not s:
+            continue
+        # Bỏ dòng điều hướng đặc trưng báo điện tử khi in (vd: '& Trở lại chủ đề 24/11/2020')
+        if re.search(r"tr[ởờ]\s+l[aạ]i\s+ch[uủ]\s+đ[eề]|tu[oổ]i\s+tr[eẻ]\s+online|tr[eẻ]\s+online", s, re.IGNORECASE):
+            continue
+        # Bỏ dòng rác ảnh minh họa (nhiều ký tự đặc biệt lạ hoặc phần lớn là mảnh 1–2 ký tự)
+        sym_ratio = sum(1 for ch in s if not (ch.isalnum() or ch.isspace() or ch in ".,-–—():/'\"%")) / max(len(s), 1)
+        toks = s.split()
+        short_ratio = sum(1 for t in toks if len(re.sub(r"[^\w]", "", t)) <= 2) / max(len(toks), 1)
+        if sym_ratio >= 0.16 or (len(toks) >= 5 and short_ratio >= 0.65):
+            continue
+        kept.append(s)
+    return "\n".join(kept)
 
+
+def _extract_a4_visual_title(bgr) -> str:
+    """Đo chiều cao dòng chữ bằng Tesseract để lấy visual_title cho báo in A4 giống EasyOCR."""
+    try:
+        import numpy as np
+        import pytesseract
+        from modules.ocr_tools import _enhance_for_tesseract
+
+        enh = _enhance_for_tesseract(bgr, target_max=1500, mask_photos=True)
+        h_img = enh.shape[0]
+        data = pytesseract.image_to_data(enh, lang="vie+eng", config="--oem 1 --psm 6", output_type=pytesseract.Output.DICT)
+        lines: dict[tuple, list[tuple[str, int, int]]] = {}
+        all_h = []
+        for i, txt in enumerate(data.get("text", [])):
+            w_txt = str(txt or "").strip()
+            conf = float(data["conf"][i]) if str(data["conf"][i]).lstrip("-").isdigit() else -1.0
+            if not w_txt or conf < 40:
+                continue
+            lh, ly = int(data["height"][i]), int(data["top"][i])
+            if lh >= 8:
+                all_h.append(lh)
+                key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+                lines.setdefault(key, []).append((w_txt, lh, ly))
+        if not all_h:
+            return ""
+        med_h = float(np.median(all_h))
+        cands = []
+        for words in lines.values():
+            line_txt = " ".join(w[0] for w in words).strip()
+            line_h = float(np.median([w[1] for w in words]))
+            line_y = float(np.min([w[2] for w in words]))
+            if line_y <= h_img * 0.45 and line_h >= med_h * 1.22 and len(line_txt.split()) >= 4:
+                cands.append((line_y, line_txt))
+        cands.sort(key=lambda x: x[0])
+        return " ".join(t for _, t in cands[:2]).strip()
+    except Exception:
+        return ""
 
 @st.cache_data(show_spinner=False)
-def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v9") -> dict:
+def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v11") -> dict:
     """Xử lý trọn gói ảnh đầu vào: hiệu chỉnh ngầm -> OCR -> lọc nhiễu -> chọn 5 từ khóa ưu tiên."""
     with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
         tmp.write(img_bytes)
@@ -161,6 +222,27 @@ def process_uploaded_image(img_bytes: bytes, pipeline_version: str = "v9") -> di
             precorrected_bgr=corrected_bgr,
             was_transformed=bool(corr_notes),
         )
+
+        
+
+        # Kiểm chứng dự phòng cho văn bản in A4 chữ nhỏ khi EasyOCR đọc sót rõ rệt
+        try:
+            tess_text = ocr_tesseract(tmp_path, precorrected_bgr=corrected_bgr)
+            ke, ve = _score_extracted_text(raw_text)
+            kt, vt = _score_extracted_text(tess_text)
+            t_clean = kt / max(vt, 1)
+            k_ratio = kt / max(ke, 1)
+            if (
+                (vt - ve) >= 40
+                and (kt - ke) >= 12
+                and t_clean >= 0.35
+                and k_ratio >= 1.25
+            ):
+                raw_text = _clean_a4_halftone_noise(tess_text)
+                visual_title = _extract_a4_visual_title(corrected_bgr)
+        except Exception:
+            pass
+
         if not raw_text.strip():
             return {"raw_text": "", "parsed": None, "keywords": [], "kw_groups": {}}
 
@@ -280,7 +362,7 @@ if uploaded_file is not None:
 
     with col2:
         with st.spinner("Đang nhận dạng văn bản và phân tích bài báo..."):
-            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v9")
+            data = process_uploaded_image(uploaded_file.getvalue(), pipeline_version="v11")
 
         raw_text = data["raw_text"]
         st.subheader("2. Văn bản trích xuất")
